@@ -1,0 +1,1003 @@
+# StudyPass: complete vanilla build
+
+I added some features aimed at students using the app after they leave the library:
+- **Daily study goal** with a progress bar.
+- **7-day focus chart** on the Timer screen.
+- **Streak that stays alive** until the end of the next day.
+- **Quiz XP leaderboard.**
+- **Manual token entry and a demo-token button**, so you can test the full flow without a camera or a second device.
+- **Pending sync queue.** Scans that fail validation are saved offline, and the manager can verify them later.
+- **Non-destructive leaderboard reset.** It uses a reset timestamp, so attendance history is kept.
+
+I didn't do any web research for this build. These choices come from common library and study-app patterns.
+
+## File structure
+
+```
+studypass/
+├── index.html
+├── styles.css
+├── app.js
+└── README.md
+```
+
+## CONFIG (top of app.js)
+
+```js
+const CONFIG = {
+  appName: 'StudyPass',
+  libraryId: 'LIB-001',
+  libraryName: 'Central Library',
+  secret: 'studypass-demo-secret',          // demo signing secret (replace with server-side signing)
+  sections: ['CSE-A', 'CSE-B', 'IT-A', 'ECE-A'],   // editable
+  years: ['1st Year', '2nd Year', '3rd Year', '4th Year'],
+  timer: { focus: 25, short: 5, long: 15 },        // minutes
+  qrRotateSec: 60,                                  // QR refresh interval
+  qrValidSec: 120,                                  // token validity window
+  dupCheckinMin: 30,                                // duplicate check-in guard
+  attendanceBonusMin: 10,                           // leaderboard bonus per verified visit
+  dailyGoalMin: 120,
+  quiz: { secondsPerQuestion: 15, xpPerCorrect: 10, speedBonusMax: 5 },
+  seedVersion: 1,
+  seedStudents: 32
+};
+```
+
+---
+
+## index.html
+
+```html
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#5b5bd6">
+  <title>StudyPass</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="StudyPass home">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#5b5bd6"/><path d="M9 21l7-11 7 11M12 17h8" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>StudyPass</span>
+      </a>
+      <div class="seg" role="group" aria-label="Switch role">
+        <button data-act="role" data-role="student">Student</button>
+        <button data-act="role" data-role="manager">Manager</button>
+      </div>
+      <button class="icon-btn" id="bell" data-act="go" data-href="#updates" aria-label="Updates">
+        <span id="bellIcon"></span><span class="dot-badge" id="bellBadge" hidden>0</span>
+      </button>
+      <button class="icon-btn" id="themeBtn" data-act="theme" aria-label="Toggle dark mode"></button>
+    </header>
+    <main id="view" tabindex="-1"><div class="loading"><div class="spinner"></div>Loading…</div></main>
+  </div>
+  <nav id="nav" class="bottom-nav" aria-label="Main navigation"></nav>
+  <div id="toasts" aria-live="polite"></div>
+
+  <!-- CDN libraries (app still works offline; scanner/QR gracefully fall back) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+```
+
+---
+
+## styles.css
+
+```css
+:root{
+  --bg:#f5f6fb;--card:#fff;--text:#1b1f3b;--muted:#6b7090;--border:#e5e7f3;
+  --primary:#5b5bd6;--primary-2:#7c5cf0;--primary-soft:#ececff;--on-primary:#fff;
+  --green:#15803d;--green-soft:#dcfce7;--amber:#d97706;--amber-soft:#fef3c7;
+  --red:#dc2626;--red-soft:#fee2e2;--gold:#f5b301;--silver:#9aa3b2;--bronze:#c27a3d;
+  --shadow:0 4px 16px rgba(40,40,100,.08);--r:16px;--r-sm:10px;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--t:180ms;
+  --font:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+}
+[data-theme=dark]{
+  --bg:#0f1224;--card:#191d38;--text:#eceefc;--muted:#9aa0c4;--border:#2a2f55;
+  --primary:#8b8bff;--primary-2:#a78bfa;--primary-soft:#26295a;--on-primary:#10122a;
+  --green:#4ade80;--green-soft:#12361f;--amber:#fbbf24;--amber-soft:#3a2d0b;
+  --red:#f87171;--red-soft:#3d1717;--shadow:0 4px 16px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box;margin:0}
+html,body{overflow-x:hidden}
+body{font-family:var(--font);background:var(--bg);color:var(--text);line-height:1.45;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:3px solid var(--primary);outline-offset:2px;border-radius:8px}
+.app{max-width:720px;margin:0 auto;padding-bottom:96px}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;flex:1;min-width:0;min-height:44px}
+.seg{display:flex;background:var(--primary-soft);border-radius:999px;padding:3px}
+.seg button{min-height:40px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--muted);transition:all var(--t)}
+.seg button.on{background:var(--primary);color:var(--on-primary)}
+.icon-btn{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--text);transition:background var(--t)}
+.icon-btn:hover{background:var(--primary-soft)}
+.dot-badge{position:absolute;top:4px;right:2px;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.dot-badge[hidden]{display:none}
+svg.ic{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.ic.fill{fill:currentColor;stroke:none}
+main{padding:var(--s4);display:flex;flex-direction:column;gap:var(--s4);animation:fade 220ms ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h1{font-size:22px}h2{font-size:17px}h3{font-size:15px}
+.muted{color:var(--muted);font-size:13px}.grow{flex:1;min-width:0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:var(--s4);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:var(--s3);min-width:0}
+.card.hero{background:linear-gradient(135deg,var(--primary),var(--primary-2));color:#fff;border:0}
+.card.hero .muted{color:rgba(255,255,255,.8)}
+.row-flex{display:flex;align-items:center;gap:var(--s3);min-width:0}
+.between{justify-content:space-between}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;background:var(--primary);color:var(--on-primary);font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform var(--t),filter var(--t)}
+.btn:hover{filter:brightness(1.07)}.btn:active{transform:scale(.97)}
+.btn.sec{background:var(--primary-soft);color:var(--primary)}
+.btn.ok{background:var(--green);color:#fff}.btn.danger{background:var(--red);color:#fff}
+.btn.ghost{border:1px solid var(--border)}
+.btn.sm{min-height:44px;padding:0 14px;font-size:14px}
+.btn.block{width:100%}
+.btn[disabled]{opacity:.5;pointer-events:none}
+.hero .btn{background:#fff;color:var(--primary)}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.b-pending{background:var(--amber-soft);color:var(--amber)}.b-approved,.b-ok{background:var(--green-soft);color:var(--green)}
+.b-rejected,.b-bad{background:var(--red-soft);color:var(--red)}.b-info{background:var(--primary-soft);color:var(--primary)}
+.you{background:var(--primary);color:var(--on-primary);font-size:11px;padding:1px 8px;border-radius:999px;margin-left:6px}
+.avatar{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px}
+.chips{display:flex;gap:var(--s2);overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{min-height:44px;padding:0 16px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-weight:600;font-size:14px;white-space:nowrap;transition:all var(--t)}
+.chip.on{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s3)}
+.qa{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:84px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);font-size:13px;font-weight:600;color:var(--primary);transition:transform var(--t)}
+.qa:active{transform:scale(.95)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s2)}
+.stat{background:var(--primary-soft);border-radius:var(--r-sm);padding:var(--s3);text-align:center}
+.stat b{display:block;font-size:18px}.stat span{font-size:12px;color:var(--muted)}
+.bar{height:6px;background:var(--primary-soft);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--primary-2));border-radius:3px;transition:width 300ms}
+.banner{display:flex;gap:var(--s3);align-items:center;background:var(--red-soft);color:var(--red);border-radius:var(--r);padding:var(--s3) var(--s4);font-weight:600;min-height:44px}
+.notice{background:var(--amber-soft);color:var(--amber);border-radius:var(--r);padding:var(--s3) var(--s4);font-weight:600;font-size:14px}
+/* forms */
+label{font-weight:600;font-size:14px;display:flex;flex-direction:column;gap:6px}
+input,select,textarea{min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg);width:100%}
+textarea{min-height:90px;resize:vertical}
+.err{color:var(--red);font-size:12px;font-weight:500}
+.check{flex-direction:row;align-items:flex-start;font-weight:500}
+.check input{width:22px;min-height:22px;margin-top:2px}
+form{display:flex;flex-direction:column;gap:var(--s3)}
+/* list rows */
+.list{display:flex;flex-direction:column;gap:var(--s2)}
+.item{display:flex;align-items:center;gap:var(--s3);padding:var(--s3);background:var(--card);border:1px solid var(--border);border-radius:var(--r-sm);min-width:0}
+.item.me{border-color:var(--primary);background:var(--primary-soft)}
+.item .rk{width:26px;text-align:center;font-weight:800;color:var(--muted)}
+.item .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flame{display:flex;align-items:center;gap:2px;color:var(--amber);font-weight:700;font-size:13px}
+.flame .ic{width:16px;height:16px}
+.clickable{cursor:pointer;min-height:44px}
+.upd{border-left:4px solid var(--border);cursor:pointer}
+.upd.urgent{border-left-color:var(--red)}.upd.unread{border-left-color:var(--primary);background:var(--primary-soft)}
+.udot{width:9px;height:9px;border-radius:50%;background:var(--primary);flex:none}
+/* podium */
+.podium{display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--s2);align-items:end;padding-top:var(--s3)}
+.pod{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;min-width:0}
+.pod .avatar{width:48px;height:48px}.pod.p1 .avatar{width:58px;height:58px;box-shadow:0 0 0 3px var(--gold)}
+.pod.p2 .avatar{box-shadow:0 0 0 3px var(--silver)}.pod.p3 .avatar{box-shadow:0 0 0 3px var(--bronze)}
+.pod .nm{font-size:13px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod .step{width:100%;border-radius:10px 10px 0 0;display:grid;place-items:center;color:#fff;font-weight:800;font-size:20px}
+.p1 .step{height:80px;background:var(--gold)}.p2 .step{height:58px;background:var(--silver)}.p3 .step{height:44px;background:var(--bronze)}
+/* timer */
+.ringwrap{position:relative;width:240px;height:240px;margin:0 auto}
+.ringwrap svg{transform:rotate(-90deg);width:100%;height:100%}
+.ringwrap circle{fill:none;stroke-width:9;stroke-linecap:round}
+.ring-bg{stroke:var(--primary-soft)}.ring-fg{stroke:var(--primary);transition:stroke-dashoffset 300ms linear}
+.ringtxt{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ringtxt b{font-size:42px;font-variant-numeric:tabular-nums}
+.btnrow{display:flex;gap:var(--s2);justify-content:center;flex-wrap:wrap}
+.week{display:flex;align-items:flex-end;gap:6px;height:90px}
+.week div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;font-size:11px;color:var(--muted)}
+.week i{width:100%;background:linear-gradient(var(--primary-2),var(--primary));border-radius:6px 6px 0 0;min-height:3px}
+/* quiz */
+.opt{min-height:52px;text-align:left;padding:10px 14px;border-radius:12px;border:2px solid var(--border);background:var(--card);font-weight:600;transition:all var(--t)}
+.opt:hover{border-color:var(--primary)}
+.opt.right{border-color:var(--green);background:var(--green-soft);animation:pop 400ms}
+.opt.wrong{border-color:var(--red);background:var(--red-soft);animation:shake 400ms}
+.opt[disabled]{pointer-events:none}
+@keyframes pop{50%{transform:scale(1.04)}}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.catcard{display:flex;gap:var(--s3);align-items:center;padding:var(--s4);background:var(--card);border:1px solid var(--border);border-radius:var(--r);min-height:64px;text-align:left;width:100%}
+.catcard .emo{font-size:28px}
+.bigscore{font-size:56px;font-weight:800;text-align:center;color:var(--primary)}
+/* empty / loading */
+.empty{text-align:center;padding:var(--s5) var(--s4);display:flex;flex-direction:column;align-items:center;gap:var(--s2)}
+.loading{display:flex;gap:10px;align-items:center;justify-content:center;padding:40px;color:var(--muted)}
+.spinner{width:20px;height:20px;border:3px solid var(--primary-soft);border-top-color:var(--primary);border-radius:50%;animation:spin 800ms linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* qr */
+.qrbox{background:#fff;padding:12px;border-radius:14px;width:fit-content;margin:0 auto;max-width:100%}
+.qrbox canvas,.qrbox img{max-width:100%;height:auto}
+#reader{width:100%;border-radius:12px;overflow:hidden}
+.success{text-align:center;align-items:center}
+.tick{width:72px;height:72px;border-radius:50%;background:var(--green-soft);color:var(--green);display:grid;place-items:center;animation:pop 500ms}
+.tick .ic{width:38px;height:38px;stroke-width:3}
+/* nav & toast */
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+.bottom-nav a{flex:1;max-width:144px;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--muted);position:relative;transition:color var(--t)}
+.bottom-nav a.on{color:var(--primary)}
+.bottom-nav a.on::before{content:"";position:absolute;top:0;width:32px;height:3px;border-radius:0 0 3px 3px;background:var(--primary)}
+#toasts{position:fixed;bottom:76px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:50;pointer-events:none;padding:0 12px}
+.toast{background:#1b1f3b;color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;box-shadow:var(--shadow);animation:fade 200ms;max-width:100%}
+.toast.ok{background:var(--green);color:#fff}.toast.err{background:var(--red);color:#fff}
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;color:var(--primary)}
+@media(max-width:400px){.brand span{display:none}}
+@media(min-width:700px){.grid{grid-template-columns:repeat(5,1fr)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+```
+
+---
+
+## app.js
+
+```js
+/* StudyPass — vanilla JS, no build step. Sections: CONFIG, Utils, Store, Seed, Domain (pure calcs),
+   Components, Router, Views, Actions, Init. */
+(function () {
+'use strict';
+
+/* ============================== CONFIG ============================== */
+const CONFIG = {
+  appName: 'StudyPass', libraryId: 'LIB-001', libraryName: 'Central Library',
+  secret: 'studypass-demo-secret',
+  sections: ['CSE-A', 'CSE-B', 'IT-A', 'ECE-A'],
+  years: ['1st Year', '2nd Year', '3rd Year', '4th Year'],
+  timer: { focus: 25, short: 5, long: 15 },
+  qrRotateSec: 60, qrValidSec: 120, dupCheckinMin: 30,
+  attendanceBonusMin: 10, dailyGoalMin: 120,
+  quiz: { secondsPerQuestion: 15, xpPerCorrect: 10, speedBonusMax: 5 },
+  seedVersion: 1, seedStudents: 32
+};
+
+const QUESTIONS = {
+  aptitude: { label: 'Aptitude', emoji: '🧮', items: [
+    { q: 'What is 15% of 200?', o: ['20', '25', '30', '35'], a: 2 },
+    { q: 'A train at 60 km/h travels how far in 2.5 hours?', o: ['120 km', '140 km', '150 km', '160 km'], a: 2 },
+    { q: 'Next number: 2, 6, 12, 20, ?', o: ['28', '30', '32', '36'], a: 1 },
+    { q: '5 workers finish a job in 12 days. How many days for 10 workers?', o: ['6', '8', '10', '24'], a: 0 },
+    { q: 'Average of 10, 20, 30 and 40?', o: ['20', '25', '30', '35'], a: 1 },
+    { q: 'Bought for 80, sold for 100. Profit %?', o: ['20%', '25%', '30%', '15%'], a: 1 }
+  ]},
+  reasoning: { label: 'Reasoning', emoji: '🧠', items: [
+    { q: 'Odd one out: Apple, Banana, Carrot, Mango', o: ['Apple', 'Banana', 'Carrot', 'Mango'], a: 2 },
+    { q: 'A is B\'s brother and B is C\'s sister. A is C\'s…', o: ['Cousin', 'Sibling', 'Uncle', 'Father'], a: 1 },
+    { q: 'If CAT = 24 (3+1+20), then DOG = ?', o: ['24', '26', '28', '30'], a: 1 },
+    { q: 'All roses are flowers. Which is definitely true?', o: ['Some roses fade', 'All flowers are roses', 'Roses are flowers', 'No rose fades'], a: 2 },
+    { q: 'Series: A, C, F, J, ?', o: ['N', 'O', 'P', 'M'], a: 1 },
+    { q: 'Today is Wednesday. What day was it 3 days ago?', o: ['Sunday', 'Monday', 'Saturday', 'Tuesday'], a: 0 }
+  ]},
+  gk: { label: 'General Knowledge', emoji: '🌍', items: [
+    { q: 'Capital of Australia?', o: ['Sydney', 'Canberra', 'Melbourne', 'Perth'], a: 1 },
+    { q: 'Largest planet in the Solar System?', o: ['Saturn', 'Jupiter', 'Neptune', 'Earth'], a: 1 },
+    { q: 'Who wrote "The Discovery of India"?', o: ['M. K. Gandhi', 'Jawaharlal Nehru', 'R. Tagore', 'B. R. Ambedkar'], a: 1 },
+    { q: 'National animal of India?', o: ['Lion', 'Tiger', 'Elephant', 'Leopard'], a: 1 },
+    { q: 'Chemical symbol "Au" stands for?', o: ['Silver', 'Gold', 'Argon', 'Aluminium'], a: 1 },
+    { q: 'Longest river flowing within India?', o: ['Ganga', 'Yamuna', 'Godavari', 'Narmada'], a: 0 }
+  ]},
+  coding: { label: 'Coding Basics', emoji: '💻', items: [
+    { q: 'HTML stands for?', o: ['HyperText Markup Language', 'High Tech Modern Language', 'Home Tool Markup Language', 'Hyperlink Text Mode Logic'], a: 0 },
+    { q: 'Which is NOT a JavaScript data type?', o: ['string', 'boolean', 'float', 'undefined'], a: 2 },
+    { q: 'Time complexity of binary search?', o: ['O(n)', 'O(log n)', 'O(n²)', 'O(1)'], a: 1 },
+    { q: 'CSS property that sets text color?', o: ['font-color', 'text-color', 'color', 'fg'], a: 2 },
+    { q: 'Which data structure is LIFO?', o: ['Stack', 'Queue', 'Array', 'Tree'], a: 0 },
+    { q: 'What does typeof null return in JavaScript?', o: ['null', 'undefined', 'object', 'number'], a: 2 }
+  ]}
+};
+const FOCUS = ['focus', 'custom'];
+
+/* ============================== UTILS ============================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const dayKey = t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const fmtDur = m => { m = Math.round(m || 0); if (m < 60) return m + 'm'; const h = Math.floor(m / 60), r = m % 60; return r ? h + 'h ' + r + 'm' : h + 'h'; };
+const fmtTime = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const fmtDT = t => {
+  const k = dayKey(t), today = dayKey(Date.now()), y = dayKey(Date.now() - 864e5);
+  const p = k === today ? 'Today' : k === y ? 'Yesterday' : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return p + ', ' + fmtTime(t);
+};
+const fmtDay = t => { const k = dayKey(t); return k === dayKey(Date.now()) ? 'Today' : new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); };
+const mmss = s => { s = Math.ceil(s); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const initials = n => String(n).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function hash(str) { // cyrb53 — demo "signature" only, NOT secure
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ============================== STORE (swap for API later) ============================== */
+const Store = {
+  K: { students: 'sp_students', attendance: 'sp_attendance', sessions: 'sp_sessions', ann: 'sp_announcements',
+       quiz: 'sp_quizResults', user: 'sp_currentUser', role: 'sp_role', seed: 'sp_seed_version',
+       theme: 'sp_theme', timer: 'sp_timer', token: 'sp_libToken', reset: 'sp_lbReset' },
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Storage full or blocked', 'err'); return false; } },
+  upsert(k, rec) { const a = this.get(k, []); const i = a.findIndex(x => x.id === rec.id); if (i >= 0) a[i] = rec; else a.push(rec); this.set(k, a); return rec; },
+  getStudents() { return this.get(this.K.students, []); },
+  saveStudents(a) { return this.set(this.K.students, a); },
+  getStudent(id) { return this.getStudents().find(s => s.id === id) || null; },
+  saveStudent(s) { return this.upsert(this.K.students, s); },
+  getAttendance() { return this.get(this.K.attendance, []); },
+  saveAttendance(r) { return this.upsert(this.K.attendance, r); },
+  getSessions() { return this.get(this.K.sessions, []); },
+  saveSession(r) { const a = this.getSessions(); a.push(r); return this.set(this.K.sessions, a); },
+  getAnnouncements() { return this.get(this.K.ann, []); },
+  saveAnnouncement(r) { return this.upsert(this.K.ann, r); },
+  deleteAnnouncement(id) { this.set(this.K.ann, this.getAnnouncements().filter(a => a.id !== id)); },
+  markRead(annId, sid) { const a = this.getAnnouncements(); const x = a.find(y => y.id === annId); if (x && !x.readBy.includes(sid)) { x.readBy.push(sid); this.set(this.K.ann, a); } },
+  getQuizResults() { return this.get(this.K.quiz, []); },
+  saveQuizResult(r) { const a = this.getQuizResults(); a.push(r); return this.set(this.K.quiz, a); },
+  getCurrentUser() { return this.get(this.K.user, null); },
+  setCurrentUser(id) { id == null ? localStorage.removeItem(this.K.user) : this.set(this.K.user, id); },
+  getRole() { return this.get(this.K.role, 'student'); },
+  setRole(r) { this.set(this.K.role, r); },
+  getTheme() { return this.get(this.K.theme, 'light'); },
+  setTheme(t) { this.set(this.K.theme, t); },
+  getTimer() { return this.get(this.K.timer, null); },
+  setTimer(t) { this.set(this.K.timer, t); },
+  getLibToken() { return this.get(this.K.token, null); },
+  setLibToken(t) { this.set(this.K.token, t); },
+  getLbReset() { return this.get(this.K.reset, 0); },
+  setLbReset(t) { this.set(this.K.reset, t); },
+  getSeedVersion() { return this.get(this.K.seed, 0); },
+  setSeedVersion(v) { this.set(this.K.seed, v); },
+  clearAll() { const theme = this.getTheme(); Object.keys(localStorage).filter(k => k.startsWith('sp_')).forEach(k => localStorage.removeItem(k)); this.setTheme(theme); }
+};
+
+/* ============================== SEED DATA ============================== */
+function seedIfNeeded() {
+  if (Store.getSeedVersion() || localStorage.getItem(Store.K.students)) return;
+  const rnd = mulberry32(42), now = Date.now();
+  const names = ['Aarav Sharma','Diya Patel','Vihaan Gupta','Ananya Singh','Reyansh Verma','Isha Mishra','Arjun Yadav','Saanvi Rao','Kabir Khan','Meera Nair','Rohan Das','Priya Joshi','Aditya Kumar','Kavya Reddy','Ishaan Mehta','Tanvi Shah','Yash Agarwal','Riya Kapoor','Dev Malhotra','Nisha Pandey','Harsh Tiwari','Sneha Iyer','Manav Chopra','Pooja Bansal','Kunal Saxena','Aditi Srivastava','Siddharth Jain','Neha Dubey','Varun Bhatt','Shreya Ghosh','Lakshya Rawat','Anjali Chauhan'];
+  const students = [], sessions = [], att = [];
+  names.slice(0, CONFIG.seedStudents).forEach((name, i) => {
+    const s = { id: 'seed' + (i + 1), name, rollNo: 'R' + (2100 + i), email: name.split(' ')[0].toLowerCase() + i + '@college.edu',
+      phone: '9' + String(800000000 + Math.floor(rnd() * 99999999)).slice(0, 9), section: CONFIG.sections[i % CONFIG.sections.length],
+      year: CONFIG.years[(i * 3) % CONFIG.years.length], goal: '', status: 'approved', regId: 'REG-SEED' + (i + 1),
+      totalMinutes: 0, quizXP: Math.floor(rnd() * 400), streak: 0, lastStudyDate: null, createdAt: now - 40 * 864e5 };
+    const diligence = 0.25 + rnd() * 0.75;
+    for (let k = 0; k < 35; k++) {
+      const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - k);
+      if (rnd() < diligence * 0.75) {
+        const n = 1 + Math.floor(rnd() * 3);
+        for (let j = 0; j < n; j++) {
+          const m = rnd() < 0.7 ? 25 : 45, end = day.getTime() + (10 + j * 2 + rnd() * 6) * 36e5;
+          if (end > now) continue;
+          sessions.push({ id: uid('ses'), studentId: s.id, minutes: m, type: 'focus', startedAt: end - m * 6e4, endedAt: end });
+          s.totalMinutes += m;
+        }
+      }
+      if (rnd() < diligence * 0.5) {
+        const ci = day.getTime() + (9 + rnd() * 6) * 36e5, mins = 60 + Math.floor(rnd() * 180);
+        if (ci + mins * 6e4 < now) att.push({ id: uid('att'), studentId: s.id, libraryId: CONFIG.libraryId, checkIn: ci, checkOut: ci + mins * 6e4, minutes: mins, verified: true, synced: true });
+      }
+    }
+    students.push(s);
+  });
+  const byS = {}; sessions.forEach(x => (byS[x.studentId] = byS[x.studentId] || new Set()).add(dayKey(x.endedAt)));
+  students.forEach(s => { s.streak = computeStreak(byS[s.id] || new Set()); });
+  Store.saveStudents(students); Store.set(Store.K.sessions, sessions); Store.set(Store.K.attendance, att);
+  Store.set(Store.K.ann, [
+    { id: uid('ann'), title: 'Library closes early on Saturday', message: 'The library will close at 6 PM this Saturday for maintenance. Plan your study hours accordingly.', audience: 'all', priority: 'urgent', createdAt: now - 3 * 36e5, readBy: [] },
+    { id: uid('ann'), title: 'New silent zone on Floor 2', message: 'Floor 2 is now a strict silent zone. Group discussions are available on Floor 1.', audience: 'all', priority: 'normal', createdAt: now - 30 * 36e5, readBy: [] },
+    { id: uid('ann'), title: 'CSE-A: Mock test series', message: 'CSE-A students: mock tests begin next Monday in Reading Hall B.', audience: 'section:CSE-A', priority: 'normal', createdAt: now - 50 * 36e5, readBy: [] }
+  ]);
+  Store.set(Store.K.quiz, []); Store.setSeedVersion(CONFIG.seedVersion);
+}
+
+/* ============================== DOMAIN (pure functions) ============================== */
+function computeStreak(days, now = Date.now()) {
+  const d = new Date(now); d.setHours(12, 0, 0, 0);
+  if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);   // streak alive until end of next day
+  let n = 0; while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function rangeStart(range, resetAt) {
+  const d = new Date(); d.setHours(0, 0, 0, 0); let s = 0;
+  if (range === 'week') { d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); s = d.getTime(); }
+  else if (range === 'month') { s = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
+  return Math.max(s, resetAt || 0);
+}
+function computeScores(students, sessions, attendance, range, resetAt) {
+  const start = rangeStart(range, resetAt), by = {};
+  students.filter(s => s.status === 'approved').forEach(s => { by[s.id] = { student: s, minutes: 0, visits: 0, days: new Set() }; });
+  sessions.forEach(x => { const r = by[x.studentId]; if (!r || !FOCUS.includes(x.type)) return; r.days.add(dayKey(x.endedAt)); if (x.endedAt >= start) r.minutes += x.minutes; });
+  attendance.forEach(a => { const r = by[a.studentId]; if (r && a.verified && a.checkIn >= start) r.visits++; });
+  return Object.values(by).map(r => ({ student: r.student, minutes: r.minutes, visits: r.visits,
+    score: r.minutes + r.visits * CONFIG.attendanceBonusMin, streak: computeStreak(r.days) }))
+    .sort((a, b) => b.score - a.score || a.student.name.localeCompare(b.student.name));
+}
+function computeSections(rows) {
+  const m = {}; CONFIG.sections.forEach(s => m[s] = { section: s, total: 0, count: 0 });
+  rows.forEach(r => { const x = m[r.student.section] || (m[r.student.section] = { section: r.student.section, total: 0, count: 0 }); x.total += r.score; x.count++; });
+  return Object.values(m).map(x => ({ ...x, avg: x.count ? x.total / x.count : 0 }));
+}
+function validateToken(tok, now = Date.now()) {
+  if (!tok || tok.sig !== signToken(tok)) return { ok: false, reason: 'Invalid signature' };
+  if (now > tok.expiresAt) return { ok: false, reason: 'Token expired' };
+  if (now < tok.issuedAt - 5000) return { ok: false, reason: 'Token from the future' };
+  return { ok: true };
+}
+const signToken = o => hash([o.libraryId, o.token, o.issuedAt, o.expiresAt, CONFIG.secret].join('|'));
+function makeToken(now) {
+  const o = { libraryId: CONFIG.libraryId, token: Math.random().toString(36).slice(2, 12), issuedAt: now, expiresAt: now + CONFIG.qrValidSec * 1000 };
+  o.sig = signToken(o); return o;
+}
+function currentLibToken() {
+  let t = Store.getLibToken(), now = Date.now();
+  if (!t || now >= t.issuedAt + CONFIG.qrRotateSec * 1000) { t = makeToken(now); Store.setLibToken(t); }
+  return t;
+}
+function visibleAnns(st) {
+  if (!st) return [];
+  return Store.getAnnouncements().filter(a => a.audience === 'all' || a.audience === 'section:' + st.section || a.audience === 'year:' + st.year)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+const unreadAnns = st => visibleAnns(st).filter(a => !a.readBy.includes(st.id));
+const me = () => Store.getStudent(Store.getCurrentUser());
+const isApproved = s => s && s.status === 'approved';
+const mySessions = id => Store.getSessions().filter(s => s.studentId === id && FOCUS.includes(s.type));
+const minutesOn = (arr, key) => arr.filter(s => dayKey(s.endedAt) === key).reduce((a, s) => a + s.minutes, 0);
+
+/* ============================== COMPONENTS ============================== */
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/>',
+  form: '<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/>'
+};
+const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const badge = s => `<span class="badge b-${s}">${s[0].toUpperCase() + s.slice(1)}</span>`;
+const avatar = n => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) % 360; return `<div class="avatar" style="background:hsl(${h} 55% 48%)">${esc(initials(n))}</div>`; };
+const bar = p => `<div class="bar"><i style="width:${Math.max(2, Math.min(100, p))}%"></i></div>`;
+const flame = n => `<span class="flame" title="${n}-day streak">${icon('flame', 'fill')}${n}</span>`;
+const empty = (title, msg, action = '') => `<div class="empty"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="44" fill="var(--primary-soft)"/><rect x="26" y="30" width="44" height="34" rx="6" fill="var(--card)" stroke="var(--primary)" stroke-width="3"/><path d="M34 42h28M34 50h18" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><circle cx="68" cy="66" r="9" fill="var(--amber)"/><path d="M64 66h8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg><h3>${esc(title)}</h3><p class="muted">${esc(msg)}</p>${action}</div>`;
+const goBtn = (href, label, cls = '') => `<button class="btn ${cls}" data-act="go" data-href="${href}">${label}</button>`;
+const chips = (items, cur, act, attr) => `<div class="chips" role="tablist">${items.map(([v, l]) => `<button class="chip ${v === cur ? 'on' : ''}" role="tab" aria-selected="${v === cur}" data-act="${act}" data-${attr}="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+function toast(msg, type = '') {
+  const el = document.createElement('div'); el.className = 'toast ' + type; el.textContent = msg;
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 2800);
+}
+const RING_C = 2 * Math.PI * 54;
+const ring = (id, frac, inner) => `<div class="ringwrap"><svg viewBox="0 0 120 120"><circle class="ring-bg" cx="60" cy="60" r="54"/><circle id="${id}" class="ring-fg" cx="60" cy="60" r="54" stroke-dasharray="${RING_C}" style="stroke-dashoffset:${RING_C * (1 - frac)}"/></svg><div class="ringtxt">${inner}</div></div>`;
+function gate(st, what) {
+  if (!st) return `<div class="card">${empty('Register first', `You need a StudyPass account to ${what}.`, goBtn('#register', 'Register now'))}</div>`;
+  if (st.status !== 'approved') return `<div class="card">${empty('Awaiting approval', `Your registration is ${st.status}. The manager must approve it before you can ${what}.`, goBtn('#profile', 'View status', 'sec'))}</div>`;
+  return '';
+}
+
+/* ============================== STATE & ROUTER ============================== */
+const S = { cur: '', onTick: null, quiz: null, quizTO: null, scanner: null, qrTok: null,
+  scan: { scanning: false, success: null }, reg: { done: null, vals: {}, errs: {} },
+  lb: { tab: 'section', range: 'week', sec: null, metric: 'total' }, upd: 'all',
+  mgr: { tab: 'requests', req: 'pending', date: '', sec: '' }, aud: 'all' };
+const $view = () => $('#view');
+const VIEWS = {};
+
+function cleanup(full) {
+  stopScan(); S.onTick = null; clearTimeout(S.quizTO); S.qrTok = null;
+  if (full) { S.quiz = null; S.scan.success = null; S.scan.scanning = false; S.reg.done = null; }
+}
+function route(keep) {
+  let [name, arg] = (location.hash.slice(1) || 'home').split('/');
+  if (!VIEWS[name]) name = 'home';
+  const role = Store.getRole();
+  if (role === 'manager' && !['manager', 'leaderboard', 'profile'].includes(name)) { location.hash = '#manager'; if (location.hash === '#manager') route(); return; }
+  if (role === 'student' && name === 'manager') { location.hash = '#home'; return; }
+  cleanup(!keep); S.cur = name;
+  try { VIEWS[name](arg); } catch (e) { console.error(e); $view().innerHTML = `<div class="card">${empty('Something went wrong', e.message, goBtn('#home', 'Go home'))}</div>`; }
+  updateChrome(); if (!keep) window.scrollTo(0, 0);
+}
+function updateChrome() {
+  const role = Store.getRole(), st = me();
+  $$('.seg button').forEach(b => b.classList.toggle('on', b.dataset.role === role));
+  $('#bell').hidden = role === 'manager';
+  const n = st && isApproved(st) ? unreadAnns(st).length : 0;
+  const bb = $('#bellBadge'); bb.hidden = !n; bb.textContent = n > 9 ? '9+' : n;
+  $('#bellIcon').innerHTML = icon('bell');
+  $('#themeBtn').innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon');
+  const tabs = role === 'manager'
+    ? [['manager', 'Manager', 'shield'], ['leaderboard', 'Leaders', 'trophy'], ['profile', 'More', 'user']]
+    : [['home', 'Home', 'home'], ['scan', 'Scan', 'scan'], ['timer', 'Timer', 'timer'], ['leaderboard', 'Leaders', 'trophy'], ['profile', 'Profile', 'user']];
+  $('#nav').innerHTML = tabs.map(([h, l, i]) => `<a href="#${h}" class="${S.cur === h ? 'on' : ''}" aria-label="${l}" ${S.cur === h ? 'aria-current="page"' : ''}>${icon(i)}${l}</a>`).join('');
+}
+
+/* ============================== TIMER ENGINE ============================== */
+const TM = {
+  get() { return Store.getTimer() || { mode: 'focus', total: CONFIG.timer.focus * 60, remaining: CONFIG.timer.focus * 60, running: false, startedAt: null, sessionStart: null }; },
+  left(t) { return t.running ? Math.max(0, t.remaining - (Date.now() - t.startedAt) / 1000) : t.remaining; }
+};
+function recordFocus(minutes, startedAt, type) {
+  const st = me(); if (!isApproved(st)) return false;
+  const now = Date.now();
+  Store.saveSession({ id: uid('ses'), studentId: st.id, minutes, type, startedAt, endedAt: now });
+  st.totalMinutes = (st.totalMinutes || 0) + minutes; st.lastStudyDate = dayKey(now);
+  st.streak = computeStreak(new Set(mySessions(st.id).map(s => dayKey(s.endedAt)))); Store.saveStudent(st);
+  return true;
+}
+function checkTimer() {
+  const t = TM.get(); if (!t.running || TM.left(t) > 0) return false;
+  if (FOCUS.includes(t.mode)) {
+    const m = Math.round(t.total / 60), ok = recordFocus(m, t.sessionStart || Date.now() - t.total * 1000, t.mode);
+    toast(ok ? `Session saved ✓ +${m} min` : 'Session finished — get approved to save sessions', ok ? 'ok' : 'err');
+  } else toast('Break over — ready to focus?');
+  Object.assign(t, { running: false, remaining: t.total, startedAt: null, sessionStart: null }); Store.setTimer(t); return true;
+}
+function updateTimerUI() {
+  const el = $('#tmTime'); if (!el) return;
+  const t = TM.get(), left = TM.left(t);
+  el.textContent = mmss(left); $('#tmRing').style.strokeDashoffset = RING_C * (1 - left / t.total);
+  document.title = t.running ? mmss(left) + ' · StudyPass' : 'StudyPass';
+}
+
+/* ============================== VIEWS ============================== */
+VIEWS.home = function () {
+  const st = me();
+  if (!st) {
+    $view().innerHTML = `<div class="card hero"><h1>Welcome to StudyPass 👋</h1><p class="muted">Check in at the library, focus with the timer, play quizzes and climb the leaderboard.</p>${goBtn('#register', 'Register with the library')}</div>
+      <div class="card"><h3>Just exploring?</h3><p class="muted">Pick a demo student to try the app.</p>${demoPicker()}</div>
+      <div class="grid">${quickActions()}</div>`; return;
+  }
+  const sess = mySessions(st.id), today = minutesOn(sess, dayKey(Date.now()));
+  const active = Store.getAttendance().find(a => a.studentId === st.id && !a.checkOut);
+  const un = isApproved(st) ? unreadAnns(st) : [], urgent = un.find(a => a.priority === 'urgent');
+  const prev = (un.length ? un : visibleAnns(st)).slice(0, 2);
+  $view().innerHTML = `
+    <div><h1>Hi, ${esc(st.name.split(' ')[0])} 👋</h1><p class="muted">${esc(st.section)} · ${esc(st.year)} ${badge(st.status)} ${flame(st.streak || 0)}</p></div>
+    ${urgent ? `<div class="banner clickable" data-act="go" data-href="#updates" role="button">🚨 <span class="grow">${esc(urgent.title)}</span></div>` : ''}
+    ${st.status !== 'approved' ? `<div class="notice">Your registration is ${st.status}. You can use the timer and quiz, but saving progress and check-in need manager approval.</div>` : ''}
+    <div class="card hero"><div class="row-flex between"><div><div class="muted">Today's study</div><h1>${fmtDur(today)}</h1></div>${goBtn('#timer', 'Start timer')}</div>
+      <div class="bar" style="background:rgba(255,255,255,.3)"><i style="width:${Math.min(100, today / CONFIG.dailyGoalMin * 100)}%;background:#fff"></i></div>
+      <div class="muted">Daily goal: ${fmtDur(today)} / ${fmtDur(CONFIG.dailyGoalMin)}</div></div>
+    <div class="card"><div class="row-flex between"><div><h3>Library</h3><p class="muted">${active ? 'Checked in at ' + fmtTime(active.checkIn) : 'You are not checked in'}</p></div>
+      ${active ? `<span class="badge b-ok">In library</span>` : ''}</div>${goBtn('#scan', active ? 'View / check out' : 'Scan to check in', active ? 'sec' : '')}</div>
+    <div class="card"><div class="row-flex between"><h3>Updates</h3><button class="btn sm sec" data-act="go" data-href="#updates">View all</button></div>
+      ${prev.length ? `<div class="list">${prev.map(updItem).join('')}</div>` : '<p class="muted">No updates yet.</p>'}</div>
+    <div class="grid">${quickActions()}</div>`;
+};
+const quickActions = () => [['#register', 'form', 'Register'], ['#timer', 'timer', 'Timer'], ['#quiz', 'quiz', 'Quiz'], ['#leaderboard', 'trophy', 'Leaders'], ['#updates', 'bell', 'Updates']]
+  .map(([h, i, l]) => `<button class="qa" data-act="go" data-href="${h}">${icon(i)}${l}</button>`).join('');
+function demoPicker() {
+  const opts = Store.getStudents().filter(s => s.status === 'approved').slice(0, 40).map(s => `<option value="${s.id}">${esc(s.name)} (${esc(s.section)})</option>`).join('');
+  return `<label>Demo student<select data-change="demoUser" aria-label="Choose demo student"><option value="">Select…</option>${opts}</select></label>`;
+}
+
+/* ---- Register ---- */
+const regForm = (v, e) => {
+  const f = (k, label, type = 'text', extra = '') => `<label>${label}<input name="${k}" type="${type}" value="${esc(v[k] || '')}" ${extra}>${e[k] ? `<span class="err">${e[k]}</span>` : ''}</label>`;
+  const sel = (k, label, arr) => `<label>${label}<select name="${k}"><option value="">Select…</option>${arr.map(x => `<option ${v[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${e[k] ? `<span class="err">${e[k]}</span>` : ''}</label>`;
+  return `<form data-form="register" novalidate>${f('name', 'Full name', 'text', 'autocomplete="name"')}${f('rollNo', 'Roll no')}${f('email', 'Email', 'email', 'autocomplete="email"')}
+    ${f('phone', 'Phone (10 digits)', 'tel', 'inputmode="numeric" maxlength="10"')}${sel('section', 'Section', CONFIG.sections)}${sel('year', 'Year', CONFIG.years)}
+    <label>Study goal (optional)<textarea name="goal" placeholder="e.g. Crack GATE, finish DSA sheet">${esc(v.goal || '')}</textarea></label>
+    <label class="check"><input type="checkbox" name="consent" ${v.consent ? 'checked' : ''}> I consent to the library storing my details and attendance.</label>${e.consent ? `<span class="err">${e.consent}</span>` : ''}
+    <button class="btn block" type="submit">Submit registration</button></form>`;
+};
+VIEWS.register = function () {
+  if (S.reg.done) {
+    const s = S.reg.done;
+    $view().innerHTML = `<div class="card success"><div class="tick">${icon('check')}</div><h1>Registration submitted</h1><p class="muted">Your Registration ID</p><h2>${esc(s.regId)}</h2>${badge('pending')}
+      <p class="muted">The library manager will review your request. You'll be able to check in once approved.</p>${goBtn('#home', 'Go home')}</div>`; return;
+  }
+  const st = me();
+  if (st) {
+    $view().innerHTML = `<div class="card"><h2>Your registration</h2><div class="row-flex">${avatar(st.name)}<div class="grow"><b>${esc(st.name)}</b><div class="muted">${esc(st.regId)} · ${esc(st.section)}</div></div>${badge(st.status)}</div>
+      <button class="btn sec" data-act="registerNew">Register a different student</button></div>`; return;
+  }
+  $view().innerHTML = `<h1>Library registration</h1><div class="card">${regForm(S.reg.vals, S.reg.errs)}</div>`;
+};
+function submitRegister(form) {
+  const fd = new FormData(form), v = {}; ['name', 'rollNo', 'email', 'phone', 'section', 'year', 'goal'].forEach(k => v[k] = String(fd.get(k) || '').trim()); v.consent = !!fd.get('consent');
+  const e = {};
+  if (v.name.length < 2) e.name = 'Enter your full name';
+  if (!v.rollNo) e.rollNo = 'Roll no is required'; else if (Store.getStudents().some(s => s.rollNo.toLowerCase() === v.rollNo.toLowerCase())) e.rollNo = 'This roll no is already registered';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email)) e.email = 'Enter a valid email';
+  if (!/^\d{10}$/.test(v.phone)) e.phone = 'Phone must be exactly 10 digits';
+  if (!v.section) e.section = 'Choose a section'; if (!v.year) e.year = 'Choose a year';
+  if (!v.consent) e.consent = 'Consent is required';
+  S.reg.vals = v; S.reg.errs = e;
+  if (Object.keys(e).length) { route(true); toast('Please fix the highlighted fields', 'err'); return; }
+  const s = { id: uid('stu'), name: v.name, rollNo: v.rollNo, email: v.email, phone: v.phone, section: v.section, year: v.year, goal: v.goal,
+    status: 'pending', regId: 'REG-' + Date.now(), totalMinutes: 0, quizXP: 0, streak: 0, lastStudyDate: null, createdAt: Date.now() };
+  Store.saveStudent(s); Store.setCurrentUser(s.id); S.reg = { done: s, vals: {}, errs: {} }; route(true); updateChrome();
+}
+
+/* ---- Scan / attendance ---- */
+async function startScan() {
+  if (!window.Html5Qrcode) { toast('Scanner library not loaded — use manual entry', 'err'); S.scan.scanning = false; route(true); return; }
+  try {
+    S.scanner = new Html5Qrcode('reader');
+    await S.scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 220, height: 220 } }, txt => { S.scan.scanning = false; stopScan().then(() => { handleScan(txt); route(true); }); }, () => {});
+  } catch (e) { S.scanner = null; S.scan.scanning = false; toast('Camera unavailable: ' + ((e && e.message) || e), 'err'); route(true); }
+}
+async function stopScan() { const sc = S.scanner; S.scanner = null; if (sc) { try { await sc.stop(); sc.clear(); } catch (e) { /* already stopped */ } } }
+function handleScan(text) {
+  const st = me(); if (!isApproved(st)) return toast('Only approved students can check in', 'err');
+  let tok; try { tok = JSON.parse(text); } catch (e) { return toast('Not a StudyPass QR code', 'err'); }
+  if (!tok || tok.libraryId !== CONFIG.libraryId || !tok.token) return toast('Not a StudyPass QR code', 'err');
+  const mine = Store.getAttendance().filter(a => a.studentId === st.id).sort((a, b) => b.checkIn - a.checkIn), now = Date.now();
+  if (mine.find(a => !a.checkOut)) return toast('Already checked in — check out first', 'err');
+  if (mine[0] && now - mine[0].checkIn < CONFIG.dupCheckinMin * 6e4) return toast(`Duplicate check-in blocked (wait ${CONFIG.dupCheckinMin} min)`, 'err');
+  const v = validateToken(tok);
+  const rec = { id: uid('att'), studentId: st.id, libraryId: tok.libraryId, checkIn: now, checkOut: null, minutes: 0, verified: v.ok, synced: v.ok, note: v.ok ? '' : v.reason };
+  Store.saveAttendance(rec); S.scan.success = rec;
+  toast(v.ok ? 'Checked in ✓' : `Saved offline (${v.reason}) — pending sync`, v.ok ? 'ok' : 'err');
+}
+VIEWS.scan = function () {
+  const st = me(), g = gate(st, 'check in'); if (g) { $view().innerHTML = `<h1>Library check-in</h1>${g}`; return; }
+  const all = Store.getAttendance().filter(a => a.studentId === st.id).sort((a, b) => b.checkIn - a.checkIn);
+  const active = all.find(a => !a.checkOut), pending = all.filter(a => !a.synced).length;
+  let top;
+  if (S.scan.success && active) {
+    top = `<div class="card success"><div class="tick">${icon('check')}</div><h1>Checked in at ${fmtTime(active.checkIn)}</h1>
+      ${active.verified ? '<span class="badge b-ok">Verified</span>' : `<span class="badge b-pending">Pending sync · ${esc(active.note)}</span>`}
+      <p class="muted">Happy studying! Remember to check out when you leave.</p>${goBtn('#timer', 'Start focus timer')}</div>`;
+  } else if (active) {
+    top = `<div class="card success"><span class="badge b-ok">In library</span><h1 id="liveDur">${fmtDur((Date.now() - active.checkIn) / 6e4)}</h1><p class="muted">Checked in at ${fmtTime(active.checkIn)}</p>
+      <button class="btn danger" data-act="checkOut">Check out</button></div>`;
+    S.onTick = () => { const e = $('#liveDur'); if (e) e.textContent = fmtDur((Date.now() - active.checkIn) / 6e4); };
+  } else {
+    top = `<div class="card"><h2>Scan Library QR</h2><p class="muted">Point your camera at the QR shown at the library desk.</p>
+      ${S.scan.scanning ? `<div id="reader"></div><button class="btn sec" data-act="scanStop">Cancel</button>` : `<button class="btn block" data-act="scanStart">${icon('scan')} Scan Library QR</button>`}
+      <details><summary>No camera? Enter token manually</summary><form data-form="manual"><textarea name="tok" placeholder='Paste the token JSON shown on the manager screen'></textarea>
+      <div class="btnrow"><button class="btn sec" type="submit">Submit token</button><button class="btn ghost" type="button" data-act="demoToken">Use demo token</button></div></form></details></div>`;
+  }
+  $view().innerHTML = `<h1>Library check-in</h1>${top}
+    <div class="row-flex between"><h2>History</h2>${pending ? `<button class="btn sm sec" data-act="syncPending">Sync ${pending} pending</button>` : ''}</div>
+    ${all.length ? `<div class="list">${all.slice(0, 30).map(a => `<div class="item"><div class="grow"><b>${fmtDay(a.checkIn)}</b><div class="muted">${fmtTime(a.checkIn)} → ${a.checkOut ? fmtTime(a.checkOut) : 'in progress'}</div></div>
+      <div style="text-align:right"><b>${a.checkOut ? fmtDur(a.minutes) : '—'}</b><div>${a.verified ? '<span class="badge b-ok">Verified</span>' : a.synced ? '<span class="badge b-info">Unverified</span>' : '<span class="badge b-pending">Pending sync</span>'}</div></div></div>`).join('')}</div>`
+      : empty('No visits yet', 'Your check-ins will show up here.')}`;
+  if (S.scan.scanning) startScan();
+};
+
+/* ---- Timer ---- */
+VIEWS.timer = function () {
+  const st = me(), t = TM.get(), left = TM.left(t), sess = st ? mySessions(st.id) : [];
+  const today = minutesOn(sess, dayKey(Date.now())), week = sess.filter(s => s.endedAt >= rangeStart('week')).reduce((a, s) => a + s.minutes, 0);
+  const days = [...Array(7)].map((_, i) => { const d = Date.now() - (6 - i) * 864e5; return { l: new Date(d).toLocaleDateString([], { weekday: 'narrow' }), m: minutesOn(sess, dayKey(d)) }; });
+  const mx = Math.max(30, ...days.map(d => d.m));
+  const modes = [['focus', 'Focus'], ['short', 'Short break'], ['long', 'Long break'], ['custom', 'Custom']];
+  $view().innerHTML = `<h1>Study timer</h1>
+    ${!isApproved(st) ? '<div class="notice">Register and get approved to save sessions to your total and the leaderboard.</div>' : ''}
+    ${chips(modes, t.mode, 'timerMode', 'mode')}
+    <div class="card">
+      ${t.mode === 'custom' && !t.running ? `<label>Custom minutes (1–180)<input type="number" min="1" max="180" value="${Math.round(t.total / 60)}" data-change="timerCustom" inputmode="numeric"></label>` : ''}
+      ${ring('tmRing', left / t.total, `<b id="tmTime">${mmss(left)}</b><span class="muted">${t.running ? 'Running' : 'Ready'}</span>`)}
+      <div class="btnrow">${t.running ? '<button class="btn" data-act="timerPause">Pause</button>' : `<button class="btn" data-act="timerStart">${left < t.total ? 'Resume' : 'Start'}</button>`}<button class="btn ghost" data-act="timerReset">Reset</button></div></div>
+    <div class="stats"><div class="stat"><b>${fmtDur(today)}</b><span>Today</span></div><div class="stat"><b>${fmtDur(week)}</b><span>This week</span></div><div class="stat"><b>🔥 ${st ? st.streak || 0 : 0}</b><span>Day streak</span></div></div>
+    <div class="card"><h3>Last 7 days</h3><div class="week">${days.map(d => `<div><i style="height:${d.m / mx * 70}%" title="${d.m} min"></i>${d.l}</div>`).join('')}</div></div>`;
+  S.onTick = updateTimerUI;
+};
+
+/* ---- Leaderboard ---- */
+const lbRow = (rank, s, main, sub, pct, streak, mine) => `<div class="item ${mine ? 'me' : ''}"><div class="rk">${rank}</div>${avatar(s.name)}<div class="grow"><div class="nm">${esc(s.name)}${mine ? '<span class="you">You</span>' : ''}</div><div class="muted">${esc(sub)}</div>${bar(pct)}</div><div style="text-align:right"><b>${main}</b>${streak != null ? `<div>${flame(streak)}</div>` : ''}</div></div>`;
+function rankedList(rows, meId) {
+  if (!rows.length) return empty('No rankings yet', 'Study sessions and check-ins will appear here.');
+  const max = Math.max(1, rows[0].score);
+  const cell = (r, i) => lbRow(i + 1, r.student, fmtDur(r.score), `${r.student.section} · ${r.visits} visits`, r.score / max * 100, r.streak, r.student.id === meId);
+  let pod = '';
+  if (rows.length >= 3) {
+    const p = (r, n) => `<div class="pod p${n}">${avatar(r.student.name)}<div class="nm">${esc(r.student.name.split(' ')[0])}${r.student.id === meId ? '<span class="you">You</span>' : ''}</div><div class="muted">${fmtDur(r.score)}</div><div class="step">${n}</div></div>`;
+    pod = `<div class="podium" aria-label="Top three">${p(rows[1], 2)}${p(rows[0], 1)}${p(rows[2], 3)}</div>`;
+  }
+  return pod + `<div class="list">${rows.slice(pod ? 3 : 0).map((r, i) => cell(r, i + (pod ? 3 : 0))).join('')}</div>`;
+}
+VIEWS.leaderboard = function () {
+  const L = S.lb, st = me(), mid = st && st.id;
+  const rows = computeScores(Store.getStudents(), Store.getSessions(), Store.getAttendance(), L.range, Store.getLbReset());
+  let body = '';
+  if (L.tab === 'section') body = !isApproved(st) ? empty('Join a section', 'Register and get approved to see your section ranking.', goBtn('#register', 'Register')) : `<h3>${esc(st.section)}</h3>` + rankedList(rows.filter(r => r.student.section === st.section), mid);
+  else if (L.tab === 'all') {
+    if (L.sec) body = `<button class="btn sm sec" data-act="lbBack">← All sections</button><h3>${esc(L.sec)}</h3>` + rankedList(rows.filter(r => r.student.section === L.sec), mid);
+    else {
+      const secs = computeSections(rows).sort((a, b) => b[L.metric] - a[L.metric]), mx = Math.max(1, secs[0] ? secs[0][L.metric] : 1);
+      body = chips([['total', 'Total'], ['avg', 'Average']], L.metric, 'lbMetric', 'metric') + `<div class="list">${secs.map((s, i) => `<div class="item clickable ${st && st.section === s.section ? 'me' : ''}" role="button" tabindex="0" data-act="lbSection" data-sec="${esc(s.section)}"><div class="rk">${i + 1}</div><div class="avatar" style="background:var(--primary)">${esc(s.section.slice(0, 3))}</div><div class="grow"><div class="nm">${esc(s.section)}</div><div class="muted">${s.count} students · avg ${fmtDur(s.avg)}</div>${bar(s[L.metric] / mx * 100)}</div><b>${fmtDur(s[L.metric])}</b></div>`).join('')}</div><p class="muted">Tap a section to see its students.</p>`;
+    }
+  } else if (L.tab === 'top') body = rankedList(rows.slice(0, 10), mid);
+  else {
+    const q = Store.getStudents().filter(s => s.status === 'approved').sort((a, b) => (b.quizXP || 0) - (a.quizXP || 0)).slice(0, 10), mx = Math.max(1, q[0] ? q[0].quizXP : 1);
+    body = q.length ? `<div class="list">${q.map((s, i) => lbRow(i + 1, s, (s.quizXP || 0) + ' XP', s.section, (s.quizXP || 0) / mx * 100, null, s.id === mid)).join('')}</div>` : empty('No quiz XP yet', 'Play a quiz to earn XP.', goBtn('#quiz', 'Play quiz'));
+  }
+  $view().innerHTML = `<h1>Leaderboard</h1>${chips([['section', 'My Section'], ['all', 'All Sections'], ['top', 'Top 10'], ['quiz', 'Quiz XP']], L.tab, 'lbTab', 'tab')}
+    ${L.tab !== 'quiz' ? chips([['week', 'This Week'], ['month', 'This Month'], ['all', 'All Time']], L.range, 'lbRange', 'range') : ''}
+    <p class="muted">Score = focus minutes + ${CONFIG.attendanceBonusMin} min per verified library visit.</p>${body}`;
+};
+
+/* ---- Quiz ---- */
+VIEWS.quiz = function (cat) {
+  if (cat && QUESTIONS[cat] && !(S.quiz && S.quiz.cat === cat)) { startQuiz(cat); return; }
+  if (S.quiz) { renderQuiz(); S.onTick = quizTick; return; }
+  const st = me(), res = st ? Store.getQuizResults().filter(r => r.studentId === st.id).sort((a, b) => b.completedAt - a.completedAt).slice(0, 5) : [];
+  $view().innerHTML = `<h1>Quiz games</h1><p class="muted">${CONFIG.quiz.secondsPerQuestion}s per question · +${CONFIG.quiz.xpPerCorrect} XP per correct answer${st ? ' · Your XP: <b>' + (st.quizXP || 0) + '</b>' : ''}</p>
+    <div class="list">${Object.entries(QUESTIONS).map(([k, c]) => `<button class="catcard" data-act="quizStart" data-cat="${k}"><span class="emo">${c.emoji}</span><span class="grow"><b>${c.label}</b><div class="muted">${c.items.length} questions</div></span>${icon('scan').replace(/<path[^>]*>/, '<path d="M9 6l6 6-6 6"/>')}</button>`).join('')}</div>
+    <h2>Recent results</h2>${res.length ? `<div class="list">${res.map(r => `<div class="item"><div class="grow"><b>${esc(QUESTIONS[r.category] ? QUESTIONS[r.category].label : r.category)}</b><div class="muted">${fmtDT(r.completedAt)}</div></div><div style="text-align:right"><b>${r.correct}/${r.total}</b><div class="muted">+${r.xp} XP</div></div></div>`).join('')}</div>` : empty('No quizzes yet', 'Pick a category to begin.')}`;
+};
+function startQuiz(cat) {
+  S.quiz = { cat, items: shuffle(QUESTIONS[cat].items.slice()), idx: 0, correct: 0, xp: 0, startedAt: Date.now(), qStart: Date.now(), picked: null, done: false, saved: false };
+  renderQuiz(); S.onTick = quizTick;
+}
+const qLeft = q => Math.max(0, CONFIG.quiz.secondsPerQuestion - (Date.now() - q.qStart) / 1000);
+function quizTick() {
+  const q = S.quiz; if (!q || q.done || q.picked !== null) return;
+  const l = qLeft(q), b = $('#qBar'); if (b) b.style.width = (l / CONFIG.quiz.secondsPerQuestion * 100) + '%';
+  const n = $('#qSec'); if (n) n.textContent = Math.ceil(l); if (l <= 0) answerQuiz(-1);
+}
+function answerQuiz(i) {
+  const q = S.quiz; if (!q || q.picked !== null || q.done) return;
+  const it = q.items[q.idx], l = qLeft(q); q.picked = i;
+  if (i === it.a) { q.correct++; q.xp += CONFIG.quiz.xpPerCorrect + Math.round(l / CONFIG.quiz.secondsPerQuestion * CONFIG.quiz.speedBonusMax); }
+  renderQuiz();
+  S.quizTO = setTimeout(() => { q.idx++; if (q.idx >= q.items.length) finishQuiz(); else { q.picked = null; q.qStart = Date.now(); renderQuiz(); } }, 1400);
+}
+function finishQuiz() {
+  const q = S.quiz; q.done = true; q.time = Math.round((Date.now() - q.startedAt) / 1000);
+  const st = me();
+  if (isApproved(st)) {
+    Store.saveQuizResult({ id: uid('quiz'), studentId: st.id, category: q.cat, score: Math.round(q.correct / q.items.length * 100), correct: q.correct, total: q.items.length, xp: q.xp, completedAt: Date.now() });
+    st.quizXP = (st.quizXP || 0) + q.xp; Store.saveStudent(st); q.saved = true;
+  }
+  renderQuiz(); S.onTick = null;
+}
+function renderQuiz() {
+  const q = S.quiz; if (!q) return;
+  if (q.done) {
+    $view().innerHTML = `<div class="card success"><h2>${QUESTIONS[q.cat].label} complete 🎉</h2><div class="bigscore">${Math.round(q.correct / q.items.length * 100)}%</div>
+      <div class="stats" style="width:100%"><div class="stat"><b>${q.correct}/${q.items.length}</b><span>Correct</span></div><div class="stat"><b>${q.time}s</b><span>Time</span></div><div class="stat"><b>+${q.xp}</b><span>XP</span></div></div>
+      ${q.saved ? '' : '<div class="notice">Result not saved — register and get approved to earn XP.</div>'}
+      <div class="btnrow"><button class="btn" data-act="quizStart" data-cat="${q.cat}">Play again</button><button class="btn sec" data-act="quizExit">Other quizzes</button><button class="btn ghost" data-act="go" data-href="#leaderboard">Leaderboard</button></div></div>`; return;
+  }
+  const it = q.items[q.idx], T = CONFIG.quiz.secondsPerQuestion, l = qLeft(q);
+  $view().innerHTML = `<div class="row-flex between"><b>${QUESTIONS[q.cat].label}</b><span class="muted">Q ${q.idx + 1}/${q.items.length} · ${q.xp} XP</span></div>
+    <div class="row-flex"><div class="grow">${bar(l / T * 100).replace('<i ', '<i id="qBar" ')}</div><b id="qSec">${Math.ceil(l)}</b></div>
+    <div class="card"><h2>${esc(it.q)}</h2><div class="list">${it.o.map((o, i) => `<button class="opt ${q.picked !== null ? (i === it.a ? 'right' : i === q.picked ? 'wrong' : '') : ''}" data-act="quizAnswer" data-i="${i}" ${q.picked !== null ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>
+    ${q.picked !== null ? `<p class="${q.picked === it.a ? 'badge b-ok' : 'badge b-bad'}" style="align-self:flex-start">${q.picked === it.a ? 'Correct! ✓' : q.picked === -1 ? "Time's up ⏰" : 'Not quite ✗'}</p>` : ''}</div>`;
+}
+
+/* ---- Updates ---- */
+const updItem = a => `<div class="item upd ${a.priority === 'urgent' ? 'urgent' : ''}" data-act="go" data-href="#updates"><div class="grow"><b>${a.priority === 'urgent' ? '🚨 ' : ''}${esc(a.title)}</b><div class="muted">${fmtDT(a.createdAt)}</div></div></div>`;
+VIEWS.updates = function () {
+  const st = me(), g = gate(st, 'see updates'); if (g) { $view().innerHTML = `<h1>Updates</h1>${g}`; return; }
+  let list = visibleAnns(st); if (S.upd === 'section') list = list.filter(a => a.audience === 'section:' + st.section);
+  $view().innerHTML = `<div class="row-flex between"><h1>Updates</h1><button class="btn sm sec" data-act="readAll">Mark all read</button></div>
+    ${chips([['all', 'All'], ['section', 'My Section']], S.upd, 'updFilter', 'f')}
+    ${list.length ? `<div class="list">${list.map(a => { const un = !a.readBy.includes(st.id); return `<div class="item upd ${a.priority === 'urgent' ? 'urgent' : ''} ${un ? 'unread' : ''}" role="button" tabindex="0" data-act="openUpdate" data-id="${a.id}" style="align-items:flex-start">${un ? '<span class="udot" aria-label="Unread"></span>' : ''}<div class="grow"><b>${a.priority === 'urgent' ? '🚨 ' : ''}${esc(a.title)}</b><div class="muted">${fmtDT(a.createdAt)} · ${a.audience === 'all' ? 'Everyone' : esc(a.audience.split(':')[1])}</div><p id="m_${a.id}" hidden style="margin-top:8px;white-space:pre-wrap">${esc(a.message)}</p></div></div>`; }).join('')}</div>` : empty('No updates', 'Announcements from the library will appear here.')}`;
+};
+
+/* ---- Profile ---- */
+VIEWS.profile = function () {
+  const st = me(), role = Store.getRole(), dark = document.documentElement.dataset.theme === 'dark';
+  let top = '';
+  if (role === 'student') {
+    if (st) {
+      const att = Store.getAttendance().filter(a => a.studentId === st.id && a.verified).length;
+      top = `<div class="card"><div class="row-flex">${avatar(st.name)}<div class="grow"><h2>${esc(st.name)}</h2><div class="muted">${esc(st.rollNo)} · ${esc(st.section)} · ${esc(st.year)}</div></div>${badge(st.status)}</div>
+        <div class="stats"><div class="stat"><b>${fmtDur(st.totalMinutes)}</b><span>Studied</span></div><div class="stat"><b>${st.quizXP || 0}</b><span>Quiz XP</span></div><div class="stat"><b>${att}</b><span>Visits</span></div></div>
+        <div class="muted">Reg ID: ${esc(st.regId)}<br>${esc(st.email)} · ${esc(st.phone)}${st.goal ? '<br>Goal: ' + esc(st.goal) : ''}</div>
+        <div class="btnrow"><button class="btn sec" data-act="go" data-href="#quiz">Quiz</button><button class="btn ghost" data-act="signout">Sign out</button></div></div>`;
+    } else top = `<div class="card">${empty('Not registered', 'Register with the library to unlock check-in and leaderboards.', goBtn('#register', 'Register'))}${demoPicker()}</div>`;
+    if (st) top += `<div class="card"><h3>Switch demo student</h3>${demoPicker()}</div>`;
+  } else top = `<div class="card"><h2>Manager mode</h2><p class="muted">${esc(CONFIG.libraryName)} · ${esc(CONFIG.libraryId)}</p></div>`;
+  $view().innerHTML = `<h1>${role === 'manager' ? 'More' : 'Profile'}</h1>${top}
+    <div class="card"><button class="btn sec" data-act="theme">${dark ? 'Switch to light mode' : 'Switch to dark mode'}</button>
+    <button class="btn danger" data-act="resetDemo">Reset demo data</button></div>`;
+};
+
+/* ---- Manager ---- */
+VIEWS.manager = function () {
+  const M = S.mgr, tabs = [['requests', 'Requests'], ['qr', 'Library QR'], ['announce', 'Announce'], ['log', 'Attendance'], ['admin', 'Admin']];
+  const pend = Store.getStudents().filter(s => s.status === 'pending').length;
+  $view().innerHTML = `<h1>Manager dashboard</h1>${chips(tabs.map(([k, l]) => [k, k === 'requests' && pend ? `${l} (${pend})` : l]), M.tab, 'mgrTab', 'tab')}<div id="mgrBody"></div>`;
+  ({ requests: mgrRequests, qr: mgrQR, announce: mgrAnnounce, log: mgrLog, admin: mgrAdmin })[M.tab]($('#mgrBody'));
+};
+function mgrRequests(el) {
+  const f = S.mgr.req, all = Store.getStudents().filter(s => !s.id.startsWith('seed')).sort((a, b) => b.createdAt - a.createdAt);
+  const list = f === 'all' ? all : all.filter(s => s.status === f);
+  el.innerHTML = chips([['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['all', 'All']], f, 'reqFilter', 'f') +
+    (list.length ? `<div class="list" style="margin-top:12px">${list.map(s => `<div class="card"><div class="row-flex">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><div class="muted">${esc(s.rollNo)} · ${esc(s.section)} · ${esc(s.year)}</div></div>${badge(s.status)}</div>
+      <div class="muted">${esc(s.email)} · ${esc(s.phone)}<br>${esc(s.regId)} · ${fmtDT(s.createdAt)}${s.goal ? '<br>Goal: ' + esc(s.goal) : ''}</div>
+      <div class="btnrow" style="justify-content:flex-start">${s.status !== 'approved' ? `<button class="btn ok sm" data-act="setStatus" data-id="${s.id}" data-s="approved">Approve</button>` : ''}${s.status !== 'rejected' ? `<button class="btn danger sm" data-act="setStatus" data-id="${s.id}" data-s="rejected">Reject</button>` : ''}</div></div>`).join('')}</div>`
+      : empty('No requests here', f === 'pending' ? 'New student registrations will appear for approval.' : 'Nothing in this list.'));
+}
+function mgrQR(el) {
+  el.innerHTML = `<div class="card success"><h2>${esc(CONFIG.libraryName)}</h2><p class="muted">Students scan this to check in. Rotates every ${CONFIG.qrRotateSec}s.</p>
+    ${ring('qrRing', 1, '<b id="qrCount" style="font-size:28px">60</b><span class="muted">sec</span>').replace('class="ringwrap"', 'class="ringwrap" style="width:120px;height:120px;margin:0"')}
+    <div class="qrbox" id="qrBox" aria-label="Library QR code"></div>
+    <label style="width:100%">Token (for manual entry)<textarea id="tokText" readonly></textarea></label>
+    <button class="btn sec" data-act="copyToken">Copy token</button></div>`;
+  S.qrTok = null; qrTick(); S.onTick = qrTick;
+}
+function qrTick() {
+  const t = currentLibToken();
+  if (!$('#qrBox')) return;
+  if (S.qrTok !== t.token) { S.qrTok = t.token; drawQR(t); $('#tokText').value = JSON.stringify(t); }
+  const left = Math.max(0, (t.issuedAt + CONFIG.qrRotateSec * 1000 - Date.now()) / 1000);
+  $('#qrRing').style.strokeDashoffset = RING_C * (1 - left / CONFIG.qrRotateSec); $('#qrCount').textContent = Math.ceil(left);
+}
+function drawQR(t) {
+  const box = $('#qrBox'), text = JSON.stringify(t); box.innerHTML = '';
+  try { if (window.QRCode) { new QRCode(box, { text, width: 208, height: 208, colorDark: '#000', colorLight: '#fff', correctLevel: QRCode.CorrectLevel.L }); return; } } catch (e) { /* fall through */ }
+  const n = 29, c = document.createElement('canvas'), sz = 8; c.width = c.height = n * sz; c.style.width = '208px'; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000'; const rnd = mulberry32(parseInt(hash(text).slice(0, 6), 36));
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (rnd() > .5) x.fillRect(i * sz, j * sz, sz, sz);
+  [[0, 0], [n - 7, 0], [0, n - 7]].forEach(([a, b]) => { x.fillStyle = '#fff'; x.fillRect(a * sz - 4, b * sz - 4, 8 * sz, 8 * sz); x.fillStyle = '#000'; x.fillRect(a * sz, b * sz, 7 * sz, 7 * sz); x.fillStyle = '#fff'; x.fillRect((a + 1) * sz, (b + 1) * sz, 5 * sz, 5 * sz); x.fillStyle = '#000'; x.fillRect((a + 2) * sz, (b + 2) * sz, 3 * sz, 3 * sz); });
+  box.appendChild(c); const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'QR library offline — placeholder shown. Use the token text below.'; box.appendChild(p);
+}
+const audOpts = type => type === 'section' ? CONFIG.sections : type === 'year' ? CONFIG.years : [];
+function mgrAnnounce(el) {
+  const anns = Store.getAnnouncements().sort((a, b) => b.createdAt - a.createdAt);
+  el.innerHTML = `<div class="card"><h2>New announcement</h2><form data-form="announce" novalidate>
+    <label>Title<input name="title" maxlength="80"></label><label>Message<textarea name="message"></textarea></label>
+    <label>Audience<select name="audType" data-change="audType"><option value="all">Everyone</option><option value="section">Section</option><option value="year">Year</option></select></label>
+    <label id="audValWrap" hidden>Which one?<select name="audVal" id="audVal"></select></label>
+    <label>Priority<select name="priority"><option value="normal">Normal</option><option value="urgent">Urgent</option></select></label>
+    <button class="btn block" type="submit">Publish</button></form></div>
+    <h2 style="margin-top:16px">Published</h2>${anns.length ? `<div class="list">${anns.map(a => `<div class="item"><div class="grow"><b>${a.priority === 'urgent' ? '🚨 ' : ''}${esc(a.title)}</b><div class="muted">${fmtDT(a.createdAt)} · ${a.audience === 'all' ? 'Everyone' : esc(a.audience.split(':')[1])} · ${a.readBy.length} read</div></div><button class="btn sm ghost" data-act="delAnn" data-id="${a.id}" aria-label="Delete announcement">Delete</button></div>`).join('')}</div>` : empty('Nothing published', 'Use the form above.')}`;
+}
+function mgrLog(el) {
+  const M = S.mgr, map = {}; Store.getStudents().forEach(s => map[s.id] = s);
+  let rows = Store.getAttendance().filter(a => map[a.studentId]).sort((a, b) => b.checkIn - a.checkIn);
+  if (M.date) rows = rows.filter(a => dayKey(a.checkIn) === M.date); if (M.sec) rows = rows.filter(a => map[a.studentId].section === M.sec);
+  el.innerHTML = `<div class="card"><div class="row-flex"><label class="grow">Date<input type="date" value="${M.date}" data-change="logDate"></label>
+    <label class="grow">Section<select data-change="logSec"><option value="">All</option>${CONFIG.sections.map(s => `<option ${M.sec === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label></div></div>
+    <p class="muted" style="margin:8px 0">${rows.length} record(s)${rows.length > 60 ? ' (showing 60)' : ''}</p>
+    ${rows.length ? `<div class="list">${rows.slice(0, 60).map(a => { const s = map[a.studentId]; return `<div class="item"><div class="grow"><b>${esc(s.name)}</b><div class="muted">${esc(s.section)} · ${fmtDay(a.checkIn)} ${fmtTime(a.checkIn)} → ${a.checkOut ? fmtTime(a.checkOut) : 'in library'}</div></div>
+      <div style="text-align:right"><b>${a.checkOut ? fmtDur(a.minutes) : '—'}</b><div>${a.verified ? '<span class="badge b-ok">Verified</span>' : a.synced ? `<button class="btn sm sec" data-act="verify" data-id="${a.id}">Verify</button>` : '<span class="badge b-pending">Pending sync</span>'}</div></div></div>`; }).join('')}</div>` : empty('No attendance records', 'Try different filters.')}`;
+}
+function mgrAdmin(el) {
+  const r = Store.getLbReset();
+  el.innerHTML = `<div class="card"><h2>Leaderboard reset</h2><p class="muted">Starts a fresh ranking period (focus minutes, visit bonuses and quiz XP). Attendance logs and sessions are kept.${r ? '<br>Last reset: ' + fmtDT(r) : ''}</p><button class="btn danger" data-act="resetLb">Reset leaderboard</button></div>`;
+}
+
+/* ============================== ACTIONS ============================== */
+const ACT = {
+  go: el => { const h = el.dataset.href; if (location.hash === h) route(); else location.hash = h; },
+  role: el => { Store.setRole(el.dataset.role); location.hash = el.dataset.role === 'manager' ? '#manager' : '#home'; route(); },
+  theme: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; Store.setTheme(t); route(true); },
+  signout: () => { Store.setCurrentUser(null); route(); },
+  registerNew: () => { Store.setCurrentUser(null); S.reg = { done: null, vals: {}, errs: {} }; route(); updateChrome(); },
+  resetDemo: () => { if (confirm('Reset all StudyPass data and reload demo data?')) { Store.clearAll(); seedIfNeeded(); location.hash = '#home'; route(); toast('Demo data reset', 'ok'); } },
+  timerMode: el => { const m = el.dataset.mode, t = TM.get(); if (t.running) return toast('Pause or reset the timer first', 'err'); const mins = m === 'custom' ? Math.round(t.total / 60) || 30 : CONFIG.timer[m]; Object.assign(t, { mode: m, total: mins * 60, remaining: mins * 60, startedAt: null, sessionStart: null }); Store.setTimer(t); route(true); },
+  timerStart: () => { const t = TM.get(); t.running = true; t.startedAt = Date.now(); t.sessionStart = t.sessionStart || Date.now(); Store.setTimer(t); route(true); },
+  timerPause: () => { const t = TM.get(); t.remaining = TM.left(t); t.running = false; t.startedAt = null; Store.setTimer(t); route(true); },
+  timerReset: () => { const t = TM.get(); Object.assign(t, { running: false, remaining: t.total, startedAt: null, sessionStart: null }); Store.setTimer(t); route(true); },
+  scanStart: () => { S.scan.scanning = true; route(true); },
+  scanStop: () => { S.scan.scanning = false; route(true); },
+  demoToken: () => { handleScan(JSON.stringify(currentLibToken())); route(true); },
+  checkOut: () => { const st = me(), a = Store.getAttendance().find(x => x.studentId === st.id && !x.checkOut); if (!a) return; a.checkOut = Date.now(); a.minutes = Math.max(1, Math.round((a.checkOut - a.checkIn) / 6e4)); Store.saveAttendance(a); S.scan.success = null; toast(`Checked out · ${fmtDur(a.minutes)}`, 'ok'); route(true); },
+  syncPending: () => { const st = me(); Store.getAttendance().filter(a => a.studentId === st.id && !a.synced).forEach(a => { a.synced = true; Store.saveAttendance(a); }); toast('Synced — awaiting manager verification', 'ok'); route(true); },
+  lbTab: el => { S.lb.tab = el.dataset.tab; S.lb.sec = null; route(true); },
+  lbRange: el => { S.lb.range = el.dataset.range; route(true); },
+  lbMetric: el => { S.lb.metric = el.dataset.metric; route(true); },
+  lbSection: el => { S.lb.sec = el.dataset.sec; route(true); },
+  lbBack: () => { S.lb.sec = null; route(true); },
+  quizStart: el => { location.hash = '#quiz/' + el.dataset.cat; if (S.quiz && S.quiz.done) { S.quiz = null; startQuiz(el.dataset.cat); } },
+  quizAnswer: el => answerQuiz(+el.dataset.i),
+  quizExit: () => { S.quiz = null; location.hash = '#quiz'; route(); },
+  updFilter: el => { S.upd = el.dataset.f; route(true); },
+  openUpdate: el => { const st = me(), m = $('#m_' + el.dataset.id); if (m) m.hidden = !m.hidden; Store.markRead(el.dataset.id, st.id); el.classList.remove('unread'); const d = $('.udot', el); if (d) d.remove(); updateChrome(); },
+  readAll: () => { const st = me(); if (!st) return; visibleAnns(st).forEach(a => Store.markRead(a.id, st.id)); route(true); },
+  mgrTab: el => { S.mgr.tab = el.dataset.tab; route(true); },
+  reqFilter: el => { S.mgr.req = el.dataset.f; route(true); },
+  setStatus: el => { const s = Store.getStudent(el.dataset.id); if (!s) return; s.status = el.dataset.s; Store.saveStudent(s); toast(`${s.name}: ${s.status}`, 'ok'); route(true); },
+  verify: el => { const a = Store.getAttendance().find(x => x.id === el.dataset.id); if (a) { a.verified = true; Store.saveAttendance(a); route(true); } },
+  delAnn: el => { if (confirm('Delete this announcement?')) { Store.deleteAnnouncement(el.dataset.id); route(true); } },
+  copyToken: () => { const v = $('#tokText').value; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Token copied', 'ok'), () => { $('#tokText').select(); toast('Press Ctrl/Cmd+C to copy'); }); },
+  resetLb: () => { if (confirm('Reset the leaderboard for everyone?')) { Store.setLbReset(Date.now()); const a = Store.getStudents(); a.forEach(s => { s.quizXP = 0; }); Store.saveStudents(a); toast('Leaderboard reset', 'ok'); route(true); } }
+};
+const CHANGE = {
+  demoUser: el => { if (el.value) { Store.setCurrentUser(el.value); toast('Switched student', 'ok'); route(true); } },
+  timerCustom: el => { const m = Math.min(180, Math.max(1, parseInt(el.value, 10) || 25)), t = TM.get(); Object.assign(t, { total: m * 60, remaining: m * 60 }); Store.setTimer(t); route(true); },
+  audType: el => { const o = audOpts(el.value), w = $('#audValWrap'); w.hidden = !o.length; $('#audVal').innerHTML = o.map(x => `<option>${esc(x)}</option>`).join(''); },
+  logDate: el => { S.mgr.date = el.value; route(true); },
+  logSec: el => { S.mgr.sec = el.value; route(true); }
+};
+const FORMS = {
+  register: submitRegister,
+  manual: f => { const v = String(new FormData(f).get('tok') || '').trim(); if (!v) return toast('Paste a token first', 'err'); handleScan(v); route(true); },
+  announce: f => {
+    const fd = new FormData(f), title = String(fd.get('title')).trim(), message = String(fd.get('message')).trim(), t = fd.get('audType');
+    if (!title || !message) return toast('Title and message are required', 'err');
+    Store.saveAnnouncement({ id: uid('ann'), title, message, audience: t === 'all' ? 'all' : t + ':' + fd.get('audVal'), priority: fd.get('priority'), createdAt: Date.now(), readBy: [] });
+    toast('Announcement published ✓', 'ok'); route(true); updateChrome();
+  }
+};
+
+/* ============================== INIT ============================== */
+function init() {
+  document.documentElement.dataset.theme = Store.getTheme();
+  seedIfNeeded();
+  document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, e); });
+  document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); e.target.click(); } });
+  document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && CHANGE[el.dataset.change]) CHANGE[el.dataset.change](el); });
+  document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (f && FORMS[f.dataset.form]) { e.preventDefault(); FORMS[f.dataset.form](f); } });
+  window.addEventListener('hashchange', () => route());
+  window.addEventListener('storage', () => route(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (checkTimer() && S.cur === 'timer') route(true); else updateTimerUI(); } });
+  setInterval(() => { if (checkTimer() && S.cur === 'timer') route(true); if (S.onTick) S.onTick(); }, 500);
+  route();
+}
+init();
+})();
+```
+
+---
+
+## README.md
+
+```markdown
+# StudyPass
+
+Library / study-space app for students. Vanilla HTML + CSS + JS — no build tools, no backend.
+
+## Run
+1. Put index.html, styles.css, app.js in one folder.
+2. Open index.html in a browser. (Camera scanning needs https:// or http://localhost —
+   run `python3 -m http.server` in the folder and open http://localhost:8000.)
+3. Everything works offline except the two CDN libraries (html5-qrcode, qrcodejs).
+   If they fail to load, a placeholder QR and manual token entry are used.
+
+## Demo walkthrough (single device)
+1. Student → Register. Submit the form.
+2. Switch role to Manager → Requests → Approve.
+3. Manager → Library QR shows the rotating token. (Copy it if you want.)
+4. Switch to Student → Scan → "Use demo token" (or scan the QR with a second device).
+5. Timer → run a custom 1-minute focus session → minutes + streak update.
+6. Quiz → play a category → XP added. Leaderboard shows you in your section.
+7. Manager → Announce → publish. Switch to Student → bell badge shows unread count.
+
+## Mock data layer
+All persistence goes through the `Store` object in app.js (localStorage keys prefixed `sp_`):
+sp_students, sp_attendance, sp_sessions, sp_announcements, sp_quizResults, sp_currentUser,
+sp_role, sp_seed_version (+ sp_theme, sp_timer, sp_libToken, sp_lbReset).
+Seed data (32 students, ~35 days of sessions and visits) loads only when storage is empty.
+"Reset demo data" in Profile wipes and re-seeds.
+
+## Replacing Store with a real backend
+Each Store method (getStudents, saveStudent, saveAttendance, saveSession, getAnnouncements,
+saveAnnouncement, markRead, saveQuizResult, ...) maps to one REST call. Make them async
+(`await fetch('/api/students')`) and add `await` in the callers (Views / Actions).
+Also move these to the server:
+- Token signing and validation (`signToken`, `validateToken`, `makeToken`): the demo hash
+  is NOT secure; use HMAC with a server-side secret.
+- Approval status and leaderboard calculations (`computeScores`).
+- Attendance "pending sync" queue: POST records where `synced === false`.
+
+## Config
+Edit `CONFIG` at the top of app.js: sections, years, timer lengths, QR rotation,
+duplicate check-in window, attendance bonus, daily goal, quiz XP.
+```
+
+---
+
+**Notes**
+- **Offline queue:** scans that fail validation (expired or bad signature) are saved as `verified:false, synced:false`. The student can tap "Sync", and the manager can then tap "Verify".
+- **Timer accuracy:** the timer stores `startedAt` and a `remaining` value, and computes the time left on every tick and when the tab regains focus. A session that finishes while you're on another tab is still saved.
+- **QR security:** the token signature is a demo hash. Move signing to a server before real use.
+
+**Possible next features:** push or email reminders for streaks, study groups, seat or room booking, weekly report emails, and badges for milestones.
