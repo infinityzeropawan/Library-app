@@ -46,10 +46,13 @@
         '#leaderboard': Features.renderLeaderboard,
         '#profile': Features.renderProfile,
         '#quiz': Features.renderQuiz,
+        '#vault': Features.renderVault,
         '#updates': Features.renderUpdates,
+        '#notifications': Features.renderUpdates,
         '#register': Features.renderRegister,
         '#career': Features.renderCareer,
         '#research': Features.renderResearch,
+        '#community': Features.renderCommunity,
       };
 
       const renderFn = map[route] || (loggedIn ? Features.renderHome : Features.renderLogin);

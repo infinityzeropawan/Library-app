@@ -20,7 +20,7 @@ frontend/
         ├── login.js             # Student sign-in + 1-click Demo launchers
         ├── home.js              # Library Info strip, Dream Card countdown, 7-day chart, Live Study Buddies, Goals, News
         ├── register.js          # Multi-library registration form + REG-<timestamp> confirmation
-        ├── scan.js              # QR check-in (html5-qrcode + fallback), Library Wi-Fi, Seat Map booking, Offline queue
+        ├── scan.js              # QR check-in (html5-qrcode + fallback), Library Wi-Fi, Allotted Seat pass, Offline queue
         ├── timer.js             # Task-linked Pomodoro + Custom timer + Web Audio Ambient Soundscapes + subject stats
         ├── leaderboard.js       # My Section, All Sections drill-down, Top 10, Quiz XP, Podium, 🔥/👏 Kudos
         ├── quiz.js              # 4-category Quiz Arena (15s timer, animations, XP & badge unlocks)

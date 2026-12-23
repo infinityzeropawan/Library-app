@@ -7,7 +7,7 @@
     APP_NAME: 'StudyPass',
     API_BASE_URL: 'https://api.yourlibrarysoftware.com/api/mobile',
     USE_MOCK_API: true,
-    SEED_VERSION: 3,
+    SEED_VERSION: 6,
     SECTIONS: ['CSE-A', 'CSE-B', 'IT-A', 'ECE-A'],
     YEARS: ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Graduate / Exam Prep'],
     TIME_SLOTS: ['Morning (6AM–12PM)', 'Afternoon (12PM–6PM)', 'Evening (6PM–11PM)', 'Full Day'],
@@ -129,38 +129,73 @@
 
   const QUESTIONS = {
     Aptitude: [
-      { id: 'apt1', prompt: 'A train 150m long passes a pole in 15 seconds. What is its speed in km/h?', options: ['32 km/h', '36 km/h', '40 km/h', '45 km/h'], answer: 1 },
-      { id: 'apt2', prompt: 'If a sum doubles in 8 years at simple interest, what is the annual interest rate?', options: ['10%', '12.5%', '15%', '8%'], answer: 1 },
-      { id: 'apt3', prompt: '20% of a number is 45. What is 60% of the same number?', options: ['90', '120', '135', '150'], answer: 2 },
-      { id: 'apt4', prompt: 'A and B can finish a task in 12 days and 18 days. Working together, how many days?', options: ['7.2 days', '6.5 days', '8 days', '10 days'], answer: 0 },
-      { id: 'apt5', prompt: 'The average of five consecutive odd numbers is 27. What is the largest number?', options: ['29', '31', '33', '35'], answer: 1 },
-      { id: 'apt6', prompt: 'An item bought for ₹800 is sold at 15% profit. What is the selling price?', options: ['₹880', '₹900', '₹920', '₹940'], answer: 2 },
+      { id: 'apt1', examCategory: 'SSC CGL', topic: 'Time & Distance', prompt: 'A train 150m long passes a pole in 15 seconds. What is its speed in km/h?', options: ['32 km/h', '36 km/h', '40 km/h', '45 km/h'], answer: 1, explanation: 'Speed = 150m / 15s = 10 m/s. Multiply by 18/5 to get 36 km/h.' },
+      { id: 'apt2', examCategory: 'SSC CGL', topic: 'Simple Interest', prompt: 'If a sum doubles in 8 years at simple interest, what is the annual interest rate?', options: ['10%', '12.5%', '15%', '8%'], answer: 1, explanation: 'SI = P in 8 years, so R = (100 * P) / (P * 8) = 12.5% per annum.' },
+      { id: 'apt3', examCategory: 'GATE CS', topic: 'Percentages', prompt: '20% of a number is 45. What is 60% of the same number?', options: ['90', '120', '135', '150'], answer: 2, explanation: 'Since 60% is 3 times 20%, 60% of the number = 3 × 45 = 135.' },
+      { id: 'apt4', examCategory: 'SSC CGL', topic: 'Time & Work', prompt: 'A and B can finish a task in 12 days and 18 days. Working together, how many days?', options: ['7.2 days', '6.5 days', '8 days', '10 days'], answer: 0, explanation: 'Combined rate = 1/12 + 1/18 = 5/36 per day, so 36/5 = 7.2 days.' },
+      { id: 'apt5', examCategory: 'GATE CS', topic: 'Averages', prompt: 'The average of five consecutive odd numbers is 27. What is the largest number?', options: ['29', '31', '33', '35'], answer: 1, explanation: 'Middle number is 27, so the five consecutive odd numbers are 23, 25, 27, 29, 31.' },
+      { id: 'apt6', examCategory: 'SSC CGL', topic: 'Profit & Loss', prompt: 'An item bought for ₹800 is sold at 15% profit. What is the selling price?', options: ['₹880', '₹900', '₹920', '₹940'], answer: 2, explanation: '15% of 800 = 120. Selling price = 800 + 120 = ₹920.' },
     ],
     Reasoning: [
-      { id: 'rea1', prompt: 'Find the next number in the series: 3, 7, 15, 31, 63, ?', options: ['95', '115', '127', '131'], answer: 2 },
-      { id: 'rea2', prompt: 'If STUDY is coded as TUVEZ, how is PASS coded?', options: ['QBTT', 'QBRR', 'OBTT', 'QCUT'], answer: 0 },
-      { id: 'rea3', prompt: 'Pointing to a photo, Rahul says "He is the only son of my mother\'s father." Who is he?', options: ['Uncle', 'Brother', 'Cousin', 'Grandfather'], answer: 0 },
-      { id: 'rea4', prompt: 'Which word does NOT belong with the others?', options: ['Triangle', 'Square', 'Circle', 'Cube'], answer: 3 },
-      { id: 'rea5', prompt: 'A person walks 5 km North, turns East for 3 km, then South for 5 km. Distance from start?', options: ['3 km', '5 km', '8 km', '13 km'], answer: 0 },
-      { id: 'rea6', prompt: 'Complete the analogy: Book : Pages :: Library : ?', options: ['Ink', 'Students', 'Chairs', 'Desk'], answer: 1 },
+      { id: 'rea1', examCategory: 'SSC CGL', topic: 'Number Series', prompt: 'Find the next number in the series: 3, 7, 15, 31, 63, ?', options: ['95', '115', '127', '131'], answer: 2, explanation: 'Each term follows (prev × 2) + 1: 63 × 2 + 1 = 127.' },
+      { id: 'rea2', examCategory: 'SSC CGL', topic: 'Coding-Decoding', prompt: 'If STUDY is coded as TUVEZ, how is PASS coded?', options: ['QBTT', 'QBRR', 'OBTT', 'QCUT'], answer: 0, explanation: 'Each letter shifts +1 forward: P→Q, A→B, S→T, S→T.' },
+      { id: 'rea3', examCategory: 'UPSC Prelims', topic: 'Blood Relations', prompt: 'Pointing to a photo, Rahul says "He is the only son of my mother\'s father." Who is he?', options: ['Uncle', 'Brother', 'Cousin', 'Grandfather'], answer: 0, explanation: 'Mother\'s father is maternal grandfather; his only son is maternal uncle.' },
+      { id: 'rea4', examCategory: 'GATE CS', topic: 'Odd One Out', prompt: 'Which shape does NOT belong with the others?', options: ['Triangle', 'Square', 'Circle', 'Cube'], answer: 3, explanation: 'Cube is 3D whereas Triangle, Square, and Circle are 2D figures.' },
+      { id: 'rea5', examCategory: 'UPSC Prelims', topic: 'Direction Sense', prompt: 'A person walks 5 km North, turns East for 3 km, then South for 5 km. Distance from start?', options: ['3 km', '5 km', '8 km', '13 km'], answer: 0, explanation: 'North and South 5 km legs cancel out, leaving 3 km East of origin.' },
+      { id: 'rea6', examCategory: 'SSC CGL', topic: 'Analogies', prompt: 'Complete the analogy: Book : Pages :: Library : ?', options: ['Ink', 'Students', 'Chairs', 'Desk'], answer: 1, explanation: 'A book holds pages, while a study library serves students.' },
     ],
     'General Knowledge': [
-      { id: 'gk1', prompt: 'Which Article of the Indian Constitution deals with the Election Commission?', options: ['Article 280', 'Article 324', 'Article 352', 'Article 148'], answer: 1 },
-      { id: 'gk2', prompt: 'Which planet in our solar system has the highest number of known moons?', options: ['Jupiter', 'Saturn', 'Uranus', 'Neptune'], answer: 1 },
-      { id: 'gk3', prompt: 'Who was the first recipient of the Bharat Ratna award in 1954 (among these)?', options: ['C. Rajagopalachari', 'Jawaharlal Nehru', 'Indira Gandhi', 'A.P.J. Abdul Kalam'], answer: 0 },
-      { id: 'gk4', prompt: 'What is the SI unit of electrical resistance?', options: ['Watt', 'Volt', 'Ohm', 'Ampere'], answer: 2 },
-      { id: 'gk5', prompt: 'Which river is known as the "Sorrow of Bihar"?', options: ['Gandak', 'Kosi', 'Son', 'Damodar'], answer: 1 },
-      { id: 'gk6', prompt: 'In which year was the Right to Information (RTI) Act enacted in India?', options: ['2002', '2005', '2008', '2010'], answer: 1 },
+      { id: 'gk1', examCategory: 'UPSC Prelims', topic: 'Indian Polity', prompt: 'Which Article of the Indian Constitution deals with the Election Commission?', options: ['Article 280', 'Article 324', 'Article 352', 'Article 148'], answer: 1, explanation: 'Article 324 vests superintendence and control of elections in the Election Commission.' },
+      { id: 'gk2', examCategory: 'UPSC Prelims', topic: 'Space & Astronomy', prompt: 'Which planet in our solar system has the highest number of known moons?', options: ['Jupiter', 'Saturn', 'Uranus', 'Neptune'], answer: 1, explanation: 'Saturn leads with over 140 confirmed natural satellites.' },
+      { id: 'gk3', examCategory: 'SSC CGL', topic: 'Modern History', prompt: 'Who was a first-year recipient of the Bharat Ratna award in 1954?', options: ['C. Rajagopalachari', 'Jawaharlal Nehru', 'Indira Gandhi', 'A.P.J. Abdul Kalam'], answer: 0, explanation: 'C. Rajagopalachari, S. Radhakrishnan, and C.V. Raman received the inaugural 1954 Bharat Ratna.' },
+      { id: 'gk4', examCategory: 'SSC CGL', topic: 'Physics', prompt: 'What is the SI unit of electrical resistance?', options: ['Watt', 'Volt', 'Ohm', 'Ampere'], answer: 2, explanation: 'Electrical resistance R = V / I is measured in Ohms (Ω).' },
+      { id: 'gk5', examCategory: 'UPSC Prelims', topic: 'Indian Geography', prompt: 'Which river is known as the "Sorrow of Bihar"?', options: ['Gandak', 'Kosi', 'Son', 'Damodar'], answer: 1, explanation: 'The Kosi river frequently shifts course and triggers floods across northern Bihar.' },
+      { id: 'gk6', examCategory: 'UPSC Prelims', topic: 'Governance & Acts', prompt: 'In which year was the Right to Information (RTI) Act enacted in India?', options: ['2002', '2005', '2008', '2010'], answer: 1, explanation: 'The RTI Act came into force in October 2005 to promote transparency.' },
     ],
     'Coding Basics': [
-      { id: 'cod1', prompt: 'What is the time complexity of binary search on a sorted array of size n?', options: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'], answer: 1 },
-      { id: 'cod2', prompt: 'Which data structure follows LIFO (Last In, First Out)?', options: ['Queue', 'Stack', 'Linked List', 'Hash Table'], answer: 1 },
-      { id: 'cod3', prompt: 'In JavaScript, what does `typeof null` return?', options: ['"null"', '"undefined"', '"object"', '"boolean"'], answer: 2 },
-      { id: 'cod4', prompt: 'Which HTTP status code represents "Created"?', options: ['200', '201', '204', '301'], answer: 1 },
-      { id: 'cod5', prompt: 'Which SQL clause filters grouped rows after `GROUP BY`?', options: ['WHERE', 'ORDER BY', 'HAVING', 'DISTINCT'], answer: 2 },
-      { id: 'cod6', prompt: 'What does `localStorage.setItem("k", JSON.stringify(obj))` store?', options: ['A binary blob', 'A JSON string', 'An object reference', 'A cookie'], answer: 1 },
+      { id: 'cod1', examCategory: 'GATE CS', topic: 'Algorithms', prompt: 'What is the time complexity of binary search on a sorted array of size n?', options: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'], answer: 1, explanation: 'Each comparison halves the remaining search space, giving O(log n) worst-case time.' },
+      { id: 'cod2', examCategory: 'GATE CS', topic: 'Data Structures', prompt: 'Which data structure follows LIFO (Last In, First Out)?', options: ['Queue', 'Stack', 'Linked List', 'Hash Table'], answer: 1, explanation: 'A Stack pushes and pops from the same top end (LIFO).' },
+      { id: 'cod3', examCategory: 'Coding & Aptitude', topic: 'JavaScript', prompt: 'In JavaScript, what does `typeof null` return?', options: ['"null"', '"undefined"', '"object"', '"boolean"'], answer: 2, explanation: 'Due to a historic JS type-tag specification quirk, `typeof null === "object"`.' },
+      { id: 'cod4', examCategory: 'Coding & Aptitude', topic: 'Web & HTTP', prompt: 'Which HTTP status code represents "Created"?', options: ['200', '201', '204', '301'], answer: 1, explanation: '201 Created indicates a request succeeded and created a new resource.' },
+      { id: 'cod5', examCategory: 'GATE CS', topic: 'DBMS & SQL', prompt: 'Which SQL clause filters grouped rows after `GROUP BY`?', options: ['WHERE', 'ORDER BY', 'HAVING', 'DISTINCT'], answer: 2, explanation: 'WHERE filters individual rows before grouping; HAVING filters groups created by GROUP BY.' },
+      { id: 'cod6', examCategory: 'Coding & Aptitude', topic: 'Browser Storage', prompt: 'What does `localStorage.setItem("k", JSON.stringify(obj))` store?', options: ['A binary blob', 'A JSON string', 'An object reference', 'A cookie'], answer: 1, explanation: 'localStorage persists key-value pairs strictly as UTF-16 strings.' },
     ],
   };
+
+  const MOCK_EXAMS = [
+    {
+      id: 'mock_gate_cs',
+      title: 'GATE CS Mini Mock',
+      examCategory: 'GATE CS',
+      durationMinutes: 10,
+      questionCount: 8,
+      description: 'Core algorithms, DBMS, Aptitude & Logic mixed paper.',
+    },
+    {
+      id: 'mock_ssc_cgl',
+      title: 'SSC CGL Quant & Reasoning',
+      examCategory: 'SSC CGL',
+      durationMinutes: 8,
+      questionCount: 8,
+      description: 'Speed test on Arithmetic, Series, Analogy & Static GK.',
+    },
+    {
+      id: 'mock_upsc_gs',
+      title: 'UPSC Prelims CSAT + GS',
+      examCategory: 'UPSC Prelims',
+      durationMinutes: 8,
+      questionCount: 6,
+      description: 'Polity, Geography, Acts & Direction Reasoning.',
+    },
+    {
+      id: 'mock_all_india',
+      title: 'All-Subject Grand Challenge',
+      examCategory: 'All Exams',
+      durationMinutes: 12,
+      questionCount: 12,
+      description: 'Comprehensive timed mock covering all 4 disciplines.',
+    },
+  ];
 
   function buildSeedData() {
     const now = Date.now();
@@ -231,7 +266,8 @@
       streak: r[6],
       bestStreak: Math.max(r[6], r[6] + 4),
       lastStudyDate: r[6] > 0 ? dateKeyDaysAgo(0) : null,
-      seat: CONFIG.SEAT_IDS[i % CONFIG.SEAT_IDS.length],
+      seat: r[7] === 'approved' ? CONFIG.SEAT_IDS[i % CONFIG.SEAT_IDS.length] : 'Pending',
+      shift: r[7] === 'approved' ? CONFIG.TIME_SLOTS[i % CONFIG.TIME_SLOTS.length] : 'Pending',
       planName: 'Monthly Pro + 5G Wi-Fi',
       planDaysLeft: 18 - (i % 10),
       kudos: { fire: (i * 3) % 11 + 2, clap: (i * 2) % 9 + 1 },
@@ -315,7 +351,7 @@
         category: 'library',
         libraryId: LIBRARIES[0].id,
         title: 'Extended Library Hours During Exam Month',
-        message: 'Your reading room stays open until 11:30 PM all week. Reserve your desk early via Seat Booking.',
+        message: 'Your reading room stays open until 11:30 PM all week. Scan the gate QR on arrival to verify your allotted desk.',
         audience: 'All',
         priority: 'normal',
         createdAt: isoDaysAgo(3, 12),
@@ -325,7 +361,20 @@
     ];
 
     const quizResults = [
-      { id: 'qr_1', studentId: 'stu_1', category: 'Coding Basics', score: 5, total: 6, xp: 100, completedAt: isoDaysAgo(1, 18) },
+      {
+        id: 'qr_1',
+        studentId: 'stu_1',
+        category: 'Coding Basics',
+        examCategory: 'GATE CS',
+        mode: 'topic',
+        score: 5,
+        total: 6,
+        accuracy: 83,
+        avgSpeedSec: 8,
+        weakTopics: ['JavaScript'],
+        xp: 100,
+        completedAt: isoDaysAgo(1, 18),
+      },
     ];
 
     const goals = [
@@ -336,9 +385,75 @@
     ];
 
     const vault = [
-      { id: 'v1', studentId: 'stu_1', subject: 'Coding Basics', title: 'Binary Search Midpoint Formula', note: 'Use mid = left + Math.floor((right - left) / 2) to prevent overflow and check l <= r.', reviewTag: 'Revise in 1d', masteredCount: 1, createdAt: isoDaysAgo(1, 17) },
-      { id: 'v2', studentId: 'stu_1', subject: 'Polity', title: 'Constitutional Bodies Articles', note: 'Art 280 Finance Commission · Art 324 Election Commission · Art 148 CAG.', reviewTag: 'Revise in 7d', masteredCount: 2, createdAt: isoDaysAgo(4, 15) },
-      { id: 'v3', studentId: 'stu_1', subject: 'SQL & DBMS', title: 'WHERE vs HAVING Clause', note: 'WHERE filters individual rows before GROUP BY; HAVING filters grouped aggregates after GROUP BY.', reviewTag: 'Revise in 1d', masteredCount: 0, createdAt: isoDaysAgo(2, 14) },
+      {
+        id: 'v1',
+        studentId: 'stu_1',
+        subject: 'Coding Basics',
+        category: 'Q&A Flashcard',
+        tags: ['Algorithms', 'DSA'],
+        title: 'Binary Search Midpoint Formula',
+        question: 'Why compute mid as left + Math.floor((right - left) / 2)?',
+        note: 'Use mid = left + Math.floor((right - left) / 2) to prevent integer overflow and verify loop invariant l <= r.',
+        reviewTag: 'Revise in 1d',
+        nextReviewDate: dateKeyDaysAgo(0),
+        reminderOn: true,
+        isDifficult: false,
+        masteredCount: 1,
+        createdAt: isoDaysAgo(1, 17),
+      },
+      {
+        id: 'v2',
+        studentId: 'stu_1',
+        subject: 'Polity',
+        category: 'Concept Note',
+        tags: ['UPSC', 'Articles'],
+        title: 'Constitutional Bodies Articles',
+        question: 'Which Articles cover Finance Commission, Election Commission, and CAG?',
+        note: 'Art 280 Finance Commission · Art 324 Election Commission · Art 148 CAG.',
+        reviewTag: 'Revise in 7d',
+        nextReviewDate: futureDateKey(4),
+        reminderOn: false,
+        isDifficult: false,
+        masteredCount: 2,
+        createdAt: isoDaysAgo(4, 15),
+      },
+      {
+        id: 'v3',
+        studentId: 'stu_1',
+        subject: 'SQL & DBMS',
+        category: 'Difficult Question',
+        tags: ['GATE CS', 'SQL'],
+        title: 'WHERE vs HAVING Clause',
+        question: 'What is the difference between SQL WHERE and HAVING clauses?',
+        note: 'WHERE filters individual rows before GROUP BY; HAVING filters grouped aggregates after GROUP BY.',
+        reviewTag: 'Revise in 1d',
+        nextReviewDate: dateKeyDaysAgo(0),
+        reminderOn: true,
+        isDifficult: true,
+        masteredCount: 0,
+        createdAt: isoDaysAgo(2, 14),
+      },
+      {
+        id: 'v4',
+        studentId: 'stu_1',
+        subject: 'Aptitude',
+        category: 'Formula',
+        tags: ['Speed', 'Quant'],
+        title: 'Relative Speed & Train Crossing',
+        question: 'How do you convert m/s into km/h quickly?',
+        note: 'Multiply m/s by 18/5 to get km/h; multiply km/h by 5/18 to get m/s.',
+        reviewTag: 'Revise in 1d',
+        nextReviewDate: dateKeyDaysAgo(0),
+        reminderOn: true,
+        isDifficult: false,
+        masteredCount: 0,
+        createdAt: isoDaysAgo(1, 10),
+      },
+    ];
+
+    const revisionHistory = [
+      { id: 'rh_1', studentId: 'stu_1', noteId: 'v1', title: 'Binary Search Midpoint Formula', subject: 'Coding Basics', outcome: 'Reviewed · Extended to 7d', reviewedAt: isoDaysAgo(1, 19) },
+      { id: 'rh_2', studentId: 'stu_1', noteId: 'v2', title: 'Constitutional Bodies Articles', subject: 'Polity', outcome: 'Mastered · Extended to 7d', reviewedAt: isoDaysAgo(2, 16) },
     ];
 
     const mockTests = [
@@ -372,6 +487,7 @@
       quizResults,
       goals,
       vault,
+      revisionHistory,
       mockTests,
       seatBookings,
       feedback,
@@ -383,5 +499,6 @@
   StudyPass.CONFIG = CONFIG;
   StudyPass.LIBRARIES = LIBRARIES;
   StudyPass.QUESTIONS = QUESTIONS;
+  StudyPass.MOCK_EXAMS = MOCK_EXAMS;
   StudyPass.buildSeedData = buildSeedData;
 })(window);

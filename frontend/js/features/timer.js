@@ -5,6 +5,7 @@
 
   let tickHandle = null;
   let selectedTaskId = '';
+  let activeTab = 'timer'; // 'timer' | 'reports' | 'history'
 
   function stopTicker() {
     if (tickHandle) {
@@ -19,7 +20,7 @@
     const student = Store.getCurrentStudent();
 
     if (!student) {
-      container.innerHTML = Components.emptyState('No Student Selected', 'Sign in to use the study timer.', 'timer');
+      container.innerHTML = Components.emptyState('No Student Selected', 'Sign in to use the Study Productivity Centre.', 'timer');
       return;
     }
 
@@ -35,6 +36,7 @@
       remainingSec: 25 * 60,
       running: false,
       startedAt: null,
+      sessionKey: null,
     };
 
     const ringRadius = 104;
@@ -67,6 +69,7 @@
         taskTitle: linked.taskTitle,
         startedAt: startedIso,
         endedAt: endedIso,
+        idempotencyKey: st.sessionKey || `ses_key_${startedIso}`,
       });
 
       const resetState = {
@@ -75,12 +78,15 @@
         remainingSec: st.durationSec,
         running: false,
         startedAt: null,
+        sessionKey: null,
       };
       Store.saveTimerState(resetState);
       Utils.AmbientAudio.stop();
 
-      if (st.modeKey === 'focus' || st.modeKey === 'custom') {
-        Utils.showToast(`Session saved ✓ +${mins} min (${linked.subject})`);
+      if (res && res.duplicate) {
+        Utils.showToast('Session already recorded (duplicate XP prevented)', 'warning');
+      } else if (st.modeKey === 'focus' || st.modeKey === 'custom') {
+        Utils.showToast(`Session saved ✓ +${mins} min & +${res.xpEarned || 0} XP`);
       } else {
         Utils.showToast('Break complete! Ready to focus.');
       }
@@ -99,137 +105,273 @@
     }
 
     const sessions = Store.getSessions();
+    const mySessions = sessions.filter((s) => s.studentId === student.id);
+    const focusSessions = mySessions.filter((s) => s.type === 'focus');
     const todayMins = Utils.getTodayStudyMinutes(student.id, sessions);
     const weekMins = Utils.getWeeklyStudyMinutes(student.id, sessions);
-    const subjectBreakdown = Utils.getSubjectBreakdown(student.id, sessions).slice(0, 4);
+    const weeklyTarget = Store.getWeeklyTargetMinutes(student.id);
+    const weeklyPct = Math.min(100, Math.round((weekMins / weeklyTarget) * 100));
+    const subjectBreakdown = Utils.getSubjectBreakdown(student.id, sessions);
+    const weekChart = Utils.getLast7DaysStudy(student.id, sessions);
+    const calDays = Utils.getStudyCalendarDays(student.id, sessions, 28);
+    const avgSessionMins = focusSessions.length
+      ? Math.round(focusSessions.reduce((sum, s) => sum + (s.minutes || 0), 0) / focusSessions.length)
+      : 0;
+    const examDays = Utils.daysLeft(student.examDate);
 
     container.innerHTML = `
-      <div class="stack" style="align-items:center">
-        <div style="width:100%">
-          <h1 class="page-title">Deep Focus Timer</h1>
-          <p class="muted text-sm">Works at the library or at home — link tasks &amp; ambient focus audio.</p>
-        </div>
-
-        <!-- Task-Linked Picker -->
-        <div class="card" style="width:100%">
-          <label for="timer-task-select" class="text-xs muted" style="display:block;margin-bottom:6px">Focusing on (Pomodoro-linked task)</label>
-          <select id="timer-task-select" class="input">
-            ${goals.map(
-              (g) => `<option value="${g.id}" ${g.id === selectedTaskId ? 'selected' : ''}>${Utils.escapeHtml(g.subject || 'General')} — ${Utils.escapeHtml(g.text)}${g.done ? ' ✓' : ''}</option>`
-            ).join('')}
-            <option value="__general" ${selectedTaskId === '__general' ? 'selected' : ''}>Deep Focus — General Study</option>
-          </select>
-        </div>
-
-        <!-- Mode Presets -->
-        <div class="segmented" role="tablist" aria-label="Timer modes">
-          ${CONFIG.TIMER_PRESETS.map(
-            (p) => `
-            <button type="button" class="seg-btn ${state.modeKey === p.key ? 'active' : ''}" data-preset="${p.key}" data-mins="${p.minutes}">
-              ${p.label} (${p.minutes}m)
-            </button>
-          `
-          ).join('')}
-          <button type="button" class="seg-btn ${state.modeKey === 'custom' ? 'active' : ''}" id="custom-mode-btn">
-            Custom
-          </button>
-        </div>
-
-        <form id="custom-timer-form" class="inline-form ${state.modeKey === 'custom' ? '' : 'hidden'}" style="width:100%;max-width:300px">
-          <input type="number" id="custom-mins-input" class="input" min="1" max="180" value="${Math.round(state.durationSec / 60)}" aria-label="Custom minutes" />
-          <button type="submit" class="btn btn-primary btn-sm">Set Min</button>
-        </form>
-
-        <!-- Circular Progress Ring -->
-        <div class="timer-ring-wrap">
-          <svg width="240" height="240" viewBox="0 0 240 240" class="timer-svg">
-            <circle cx="120" cy="120" r="${ringRadius}" class="ring-track" />
-            <circle
-              cx="120"
-              cy="120"
-              r="${ringRadius}"
-              class="ring-progress"
-              id="timer-ring-circle"
-              stroke-dasharray="${circumference}"
-              stroke-dashoffset="0"
-            />
-          </svg>
-          <div class="timer-center">
-            <span class="timer-digits" id="timer-digits">25:00</span>
-            <span class="muted text-xs" id="timer-status-label">${state.running ? 'Stay focused…' : 'Ready when you are'}</span>
+      <div class="stack">
+        <div class="row-between">
+          <div>
+            <h1 class="page-title">Study Productivity Centre</h1>
+            <p class="muted text-sm">Pomodoro timer, weekly targets, calendar &amp; session analytics.</p>
           </div>
+          ${examDays !== null ? `<span class="pill pill-amber">⏳ ${examDays}d to exam</span>` : ''}
         </div>
 
-        <!-- Controls -->
-        <div class="row gap-sm">
-          <button type="button" class="btn btn-ghost" id="timer-reset-btn">Reset</button>
-          <button type="button" class="btn btn-primary" id="timer-toggle-btn" style="min-width:130px">
-            ${state.running ? 'Pause' : 'Start Focus'}
-          </button>
-          <button type="button" class="btn btn-ghost" id="timer-finish-demo" title="Log current cycle for demo">
-            + Log Now
-          </button>
+        <div class="segmented" role="tablist">
+          <button type="button" class="seg-btn ${activeTab === 'timer' ? 'active' : ''}" data-prod-tab="timer">Focus Timer</button>
+          <button type="button" class="seg-btn ${activeTab === 'reports' ? 'active' : ''}" data-prod-tab="reports">Reports &amp; Calendar</button>
+          <button type="button" class="seg-btn ${activeTab === 'history' ? 'active' : ''}" data-prod-tab="history">History (${mySessions.length})</button>
         </div>
 
-        <!-- Built-in Web Audio Ambient Soundscape -->
-        <div class="card stack" style="width:100%">
-          <div class="row-between">
-            <div class="row gap-xs">
-              ${Components.iconSvg('music', 17)}
-              <h3 class="card-title">Focus Soundscape</h3>
-            </div>
-            <span class="badge ${Utils.AmbientAudio.currentKey !== 'off' ? 'badge-approved' : 'badge-pending'}">
-              ${Utils.AmbientAudio.currentKey !== 'off' ? 'Playing' : 'Off'}
-            </span>
-          </div>
-          <div class="pill-tabs">
-            ${CONFIG.AMBIENT_SOUNDS.map(
-              (s) => `
-              <button type="button" class="pill-tab ${soundPref === s.key ? 'active' : ''}" data-ambient="${s.key}">
-                ${Utils.escapeHtml(s.label)}
-              </button>
-            `
-            ).join('')}
-          </div>
-        </div>
+        ${
+          activeTab === 'timer'
+            ? `
+            <div class="desk-grid-2">
+              <div class="card stack" style="align-items:center">
+                <div class="field" style="width:100%">
+                  <label for="timer-task-select">Focusing on (Goal / Subject)</label>
+                  <select id="timer-task-select" class="input">
+                    ${goals.map(
+                      (g) => `<option value="${g.id}" ${g.id === selectedTaskId ? 'selected' : ''}>${Utils.escapeHtml(g.subject || 'General')} — ${Utils.escapeHtml(g.text)}${g.done ? ' ✓' : ''}</option>`
+                    ).join('')}
+                    <option value="__general" ${selectedTaskId === '__general' ? 'selected' : ''}>Deep Focus — General Study</option>
+                  </select>
+                </div>
 
-        <!-- Stats Footer -->
-        <div class="grid-3" style="width:100%">
-          <div class="card stat-mini">
-            <span class="muted text-xs">Today</span>
-            <strong>${Utils.formatDuration(todayMins)}</strong>
-          </div>
-          <div class="card stat-mini">
-            <span class="muted text-xs">This Week</span>
-            <strong>${Utils.formatDuration(weekMins)}</strong>
-          </div>
-          <div class="card stat-mini">
-            <span class="muted text-xs">Streak</span>
-            <strong style="color:var(--amber)">🔥 ${student.streak}d</strong>
-          </div>
-        </div>
+                <div class="segmented" role="tablist" aria-label="Timer modes">
+                  ${CONFIG.TIMER_PRESETS.map(
+                    (p) => `
+                    <button type="button" class="seg-btn ${state.modeKey === p.key ? 'active' : ''}" data-preset="${p.key}" data-mins="${p.minutes}">
+                      ${p.label} (${p.minutes}m)
+                    </button>
+                  `
+                  ).join('')}
+                  <button type="button" class="seg-btn ${state.modeKey === 'custom' ? 'active' : ''}" id="custom-mode-btn">
+                    Custom
+                  </button>
+                </div>
 
-        <!-- Minutes by Subject -->
-        <div class="card stack" style="width:100%">
-          <h3 class="card-title">Minutes by Subject</h3>
-          ${
-            subjectBreakdown.length
-              ? `<div class="subject-pills">
-                  ${subjectBreakdown
-                    .map(
-                      (s) => `
-                    <span class="pill" style="background:var(--primary-soft);color:var(--primary)">
-                      ${Utils.escapeHtml(s.subject)} · ${Utils.formatDuration(s.minutes)}
+                <form id="custom-timer-form" class="inline-form ${state.modeKey === 'custom' ? '' : 'hidden'}" style="width:100%;max-width:300px">
+                  <input type="number" id="custom-mins-input" class="input" min="1" max="180" value="${Math.round(state.durationSec / 60)}" aria-label="Custom minutes" />
+                  <button type="submit" class="btn btn-primary btn-sm">Set Min</button>
+                </form>
+
+                <div class="timer-ring-wrap">
+                  <svg width="240" height="240" viewBox="0 0 240 240" class="timer-svg">
+                    <circle cx="120" cy="120" r="${ringRadius}" class="ring-track" />
+                    <circle
+                      cx="120"
+                      cy="120"
+                      r="${ringRadius}"
+                      class="ring-progress"
+                      id="timer-ring-circle"
+                      stroke-dasharray="${circumference}"
+                      stroke-dashoffset="0"
+                    />
+                  </svg>
+                  <div class="timer-center">
+                    <span class="timer-digits" id="timer-digits">25:00</span>
+                    <span class="muted text-xs" id="timer-status-label">${state.running ? 'Stay focused…' : 'Ready when you are'}</span>
+                  </div>
+                </div>
+
+                <div class="row gap-sm">
+                  <button type="button" class="btn btn-ghost" id="timer-reset-btn">Reset</button>
+                  <button type="button" class="btn btn-primary" id="timer-toggle-btn" style="min-width:134px">
+                    ${state.running ? 'Pause' : 'Start Focus'}
+                  </button>
+                  <button type="button" class="btn btn-ghost" id="timer-finish-demo" title="Complete &amp; log focus session">
+                    + Log Now
+                  </button>
+                </div>
+              </div>
+
+              <div class="stack">
+                <!-- Focus Soundscapes -->
+                <div class="card stack">
+                  <div class="row-between">
+                    <div class="row gap-xs">
+                      ${Components.iconSvg('music', 17)}
+                      <h3 class="card-title">Focus Soundscape</h3>
+                    </div>
+                    <span class="badge ${Utils.AmbientAudio.currentKey !== 'off' ? 'badge-approved' : 'badge-pending'}">
+                      ${Utils.AmbientAudio.currentKey !== 'off' ? 'Playing' : 'Off'}
                     </span>
+                  </div>
+                  <div class="pill-tabs">
+                    ${CONFIG.AMBIENT_SOUNDS.map(
+                      (s) => `
+                      <button type="button" class="pill-tab ${soundPref === s.key ? 'active' : ''}" data-ambient="${s.key}">
+                        ${Utils.escapeHtml(s.label)}
+                      </button>
+                    `
+                    ).join('')}
+                  </div>
+                </div>
+
+                <!-- Weekly Target Progress -->
+                <div class="card stack">
+                  <div class="row-between">
+                    <div>
+                      <h3 class="card-title">Weekly Target</h3>
+                      <p class="muted text-xs">${Utils.formatDuration(weekMins)} of ${Utils.formatDuration(weeklyTarget)}</p>
+                    </div>
+                    ${Components.kpiRingSvg(weeklyPct, weeklyPct >= 100 ? 'success' : 'primary')}
+                  </div>
+                  <form id="weekly-target-form" class="inline-form">
+                    <input type="number" id="weekly-target-hours" class="input" min="2" max="100" value="${Math.round(weeklyTarget / 60)}" aria-label="Weekly target hours" />
+                    <button type="submit" class="btn btn-ghost btn-sm">Set Hrs/Wk</button>
+                  </form>
+                </div>
+
+                <!-- Summary KPIs -->
+                <div class="grid-3">
+                  <div class="card stat-mini">
+                    <span class="muted text-xs">Today</span>
+                    <strong>${Utils.formatDuration(todayMins)}</strong>
+                  </div>
+                  <div class="card stat-mini">
+                    <span class="muted text-xs">Avg Cycle</span>
+                    <strong>${avgSessionMins}m</strong>
+                  </div>
+                  <div class="card stat-mini">
+                    <span class="muted text-xs">Streak</span>
+                    <strong style="color:var(--amber)">🔥 ${student.streak}d</strong>
+                  </div>
+                </div>
+
+                <!-- Subject Tracking -->
+                <div class="card stack">
+                  <h3 class="card-title">Subject Breakdown</h3>
+                  ${
+                    subjectBreakdown.length
+                      ? `<div class="subject-pills">
+                          ${subjectBreakdown
+                            .map(
+                              (s) => `
+                            <span class="pill" style="background:var(--primary-soft);color:var(--primary)">
+                              ${Utils.escapeHtml(s.subject)} · ${Utils.formatDuration(s.minutes)}
+                            </span>
+                          `
+                            )
+                            .join('')}
+                        </div>`
+                      : '<p class="muted text-xs">Complete a focus session to see subject breakdown.</p>'
+                  }
+                </div>
+              </div>
+            </div>
+          `
+            : activeTab === 'reports'
+            ? `
+            <div class="desk-grid-2">
+              <div class="card stack">
+                <div class="row-between">
+                  <div>
+                    <h3 class="card-title">28-Day Study Calendar</h3>
+                    <p class="muted text-xs">Darker purple = more study hours logged</p>
+                  </div>
+                  <span class="badge badge-you">${calDays.filter((d) => d.mins > 0).length}/28 active</span>
+                </div>
+                <div class="calendar-grid">
+                  ${calDays
+                    .map(
+                      (d) => `
+                    <div class="cal-day lvl-${d.level} ${d.isToday ? 'is-today' : ''}" title="${Utils.escapeHtml(d.label)}: ${Utils.formatDuration(d.mins)}">
+                      <span>${d.dateNum}</span>
+                    </div>
                   `
                     )
                     .join('')}
-                </div>`
-              : '<p class="muted text-xs">Complete a focus session to see subject breakdown.</p>'
-          }
-        </div>
+                </div>
+              </div>
+
+              <div class="stack">
+                <div class="card stack">
+                  <h3 class="card-title">Daily &amp; Weekly Report</h3>
+                  <div class="grid-2">
+                    ${Components.renderBentoKpi({
+                      icon: 'clock',
+                      tone: 'indigo',
+                      badge: 'Today',
+                      value: Utils.formatDuration(todayMins),
+                      label: 'Today Focus',
+                      sub: `${focusSessions.filter((s) => Utils.isSameLocalDay(s.endedAt || s.startedAt)).length} sessions`,
+                    })}
+                    ${Components.renderBentoKpi({
+                      icon: 'trophy',
+                      tone: 'green',
+                      badge: `${weeklyPct}%`,
+                      badgeClass: 'badge-approved',
+                      value: Utils.formatDuration(weekMins),
+                      label: 'Weekly Total',
+                      sub: `Top: ${subjectBreakdown[0] ? subjectBreakdown[0].subject : '—'}`,
+                    })}
+                  </div>
+                </div>
+
+                <div class="card stack">
+                  <h3 class="card-title">7-Day Hours Trend</h3>
+                  ${Components.renderBarChart(weekChart)}
+                </div>
+              </div>
+            </div>
+          `
+            : `
+            <div class="card stack">
+              <div class="row-between">
+                <h3 class="card-title">Study Session History</h3>
+                <span class="muted text-xs">${mySessions.length} logged</span>
+              </div>
+              ${
+                mySessions.length
+                  ? `<div class="list-divide">
+                      ${mySessions
+                        .slice(0, 30)
+                        .map(
+                          (s) => `
+                        <div class="history-row">
+                          <div>
+                            <div class="row gap-xs">
+                              <span class="badge ${s.type === 'focus' ? 'badge-you' : 'badge-approved'}">${Utils.escapeHtml(s.subject || s.type)}</span>
+                              <strong>${Utils.formatDuration(s.minutes)}</strong>
+                            </div>
+                            <p class="muted text-xs mt-xs">${Utils.escapeHtml(s.taskTitle || 'Focus Session')} · ${Utils.formatDateTime(s.endedAt || s.startedAt)}</p>
+                          </div>
+                          ${s.xpEarned ? `<span class="badge badge-approved">+${s.xpEarned} XP</span>` : ''}
+                        </div>
+                      `
+                        )
+                        .join('')}
+                    </div>`
+                  : Components.emptyState('No Study Sessions Yet', 'Start a Pomodoro session to build your study history.', 'timer')
+              }
+            </div>
+          `
+        }
       </div>
     `;
+
+    container.querySelectorAll('[data-prod-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.prodTab;
+        renderTimer(container);
+      });
+    });
+
+    if (activeTab !== 'timer') return;
 
     const digitsEl = container.querySelector('#timer-digits');
     const statusEl = container.querySelector('#timer-status-label');
@@ -240,11 +382,11 @@
       const rem = computeRemaining(state);
       const mm = String(Math.floor(rem / 60)).padStart(2, '0');
       const ss = String(rem % 60).padStart(2, '0');
-      digitsEl.textContent = `${mm}:${ss}`;
+      if (digitsEl) digitsEl.textContent = `${mm}:${ss}`;
       const fraction = state.durationSec > 0 ? rem / state.durationSec : 0;
-      ringEl.style.strokeDashoffset = String(circumference * (1 - fraction));
-      statusEl.textContent = state.running ? 'Stay focused…' : 'Ready when you are';
-      toggleBtn.textContent = state.running ? 'Pause' : 'Start';
+      if (ringEl) ringEl.style.strokeDashoffset = String(circumference * (1 - fraction));
+      if (statusEl) statusEl.textContent = state.running ? 'Stay focused…' : 'Ready when you are';
+      if (toggleBtn) toggleBtn.textContent = state.running ? 'Pause' : 'Start Focus';
 
       if (state.running && rem <= 0) {
         stopTicker();
@@ -259,6 +401,14 @@
 
     container.querySelector('#timer-task-select').addEventListener('change', (e) => {
       selectedTaskId = e.target.value;
+    });
+
+    container.querySelector('#weekly-target-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const hrs = Number(container.querySelector('#weekly-target-hours').value) || 28;
+      Store.setWeeklyTargetMinutes(student.id, hrs * 60);
+      Utils.showToast(`Weekly target set to ${hrs}h ✓`);
+      renderTimer(container);
     });
 
     container.querySelectorAll('[data-ambient]').forEach((btn) => {
@@ -281,6 +431,7 @@
           remainingSec: mins * 60,
           running: false,
           startedAt: null,
+          sessionKey: null,
         };
         Store.saveTimerState(state);
         renderTimer(container);
@@ -302,6 +453,7 @@
         remainingSec: mins * 60,
         running: false,
         startedAt: null,
+        sessionKey: null,
       };
       Store.saveTimerState(state);
       renderTimer(container);
@@ -316,7 +468,12 @@
         stopTicker();
         paintTick();
       } else {
-        state = { ...state, running: true, startedAt: Date.now() };
+        state = {
+          ...state,
+          running: true,
+          startedAt: Date.now(),
+          sessionKey: state.sessionKey || `ses_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        };
         Store.saveTimerState(state);
         if (soundPref !== 'off') Utils.AmbientAudio.play(soundPref);
         paintTick();
@@ -332,6 +489,7 @@
         remainingSec: state.durationSec,
         running: false,
         startedAt: null,
+        sessionKey: null,
       };
       Store.saveTimerState(state);
       paintTick();
@@ -343,6 +501,7 @@
         ...state,
         modeKey: 'focus',
         startedAt: Date.now() - state.durationSec * 1000,
+        sessionKey: `demo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       });
     });
   }

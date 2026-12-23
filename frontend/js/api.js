@@ -34,7 +34,7 @@
       { method: 'POST', path: '/auth/login', purpose: 'Student login & library tenant resolution' },
       { method: 'GET', path: '/library/info', purpose: 'Library name, timings, amenities, live occupancy' },
       { method: 'POST', path: '/checkin', purpose: 'Signed QR attendance check-in & Wi-Fi unlock' },
-      { method: 'POST', path: '/seats/book', purpose: 'Reserve desk & time slot' },
+      { method: 'GET', path: '/seat/allotment', purpose: 'Read manager-allotted seat & shift' },
       { method: 'POST', path: '/sessions', purpose: 'Sync Focus Pomodoro minutes & streak' },
       { method: 'GET', path: '/news', purpose: 'Library notices + Exam/Career news feed' },
       { method: 'GET', path: '/leaderboard', purpose: 'Section & global study rankings' },

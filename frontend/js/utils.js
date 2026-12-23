@@ -112,6 +112,38 @@
     return days;
   }
 
+  function getStudyCalendarDays(studentId, sessions, numDays = 28) {
+    const days = [];
+    const now = new Date();
+    for (let i = numDays - 1; i >= 0; i -= 1) {
+      const ref = new Date(now);
+      ref.setDate(now.getDate() - i);
+      const mins = sessions
+        .filter((s) => s.studentId === studentId && s.type === 'focus' && isSameLocalDay(s.endedAt || s.startedAt, ref))
+        .reduce((sum, s) => sum + (s.minutes || 0), 0);
+      const level = mins >= 180 ? 3 : mins >= 90 ? 2 : mins > 0 ? 1 : 0;
+      days.push({
+        dateNum: ref.getDate(),
+        label: ref.toLocaleDateString([], { month: 'short', day: 'numeric' }),
+        mins,
+        level,
+        isToday: i === 0,
+      });
+    }
+    return days;
+  }
+
+  function getStudentLevel(student) {
+    const xp = (student?.quizXP || 0) + Math.round((student?.totalMinutes || 0) / 10);
+    const level = Math.max(1, Math.floor(xp / 150) + 1);
+    const titles = ['Fresh Aspirant', 'Focused Scholar', 'Deep Worker', 'Rank Contender', 'Mains Warrior', 'Apex Legend'];
+    const title = titles[Math.min(titles.length - 1, level - 1)];
+    const currentBase = (level - 1) * 150;
+    const nextCap = level * 150;
+    const pct = Math.min(100, Math.round(((xp - currentBase) / 150) * 100));
+    return { level, title, xp, nextCap, pct };
+  }
+
   function getSubjectBreakdown(studentId, sessions) {
     const map = {};
     sessions
@@ -168,6 +200,116 @@
     return announcements.filter(
       (a) => isAnnouncementForStudent(a, student) && !(a.readBy || []).includes(student.id)
     );
+  }
+
+  function buildSystemNotifications(student, store) {
+    if (!student || !store) return [];
+    const prefs = store.getNotificationPrefs(student.id);
+    const readIds = store.getReadNotificationIds(student.id);
+    const items = [];
+
+    if (prefs.goals) {
+      const pendingGoals = store.getGoals(student.id).filter((g) => !g.done);
+      if (pendingGoals.length) {
+        items.push({
+          id: 'sys_goal_reminder',
+          type: 'goals',
+          label: 'Goal Reminder',
+          title: `${pendingGoals.length} study goal${pendingGoals.length > 1 ? 's' : ''} remaining today`,
+          message: `Next up: "${pendingGoals[0].text}". Finish goals to boost consistency score.`,
+          route: '#home',
+          read: readIds.includes('sys_goal_reminder'),
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (prefs.revision) {
+      const dueCards = store.getVault(student.id).filter((v) => v.reminderOn !== false && v.reviewTag === 'Revise in 1d');
+      if (dueCards.length) {
+        items.push({
+          id: 'sys_revision_due',
+          type: 'revision',
+          label: 'Revision Reminder',
+          title: `${dueCards.length} flashcard${dueCards.length > 1 ? 's' : ''} due for spaced review`,
+          message: 'Quick 3-minute recall keeps formulas fresh in memory.',
+          route: '#vault',
+          read: readIds.includes('sys_revision_due'),
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (prefs.exams && student.examDate) {
+      const d = daysLeft(student.examDate);
+      if (d !== null && d >= 0 && d <= 90) {
+        items.push({
+          id: 'sys_exam_countdown',
+          type: 'exams',
+          label: 'Exam Countdown',
+          title: `${d} days left until ${student.goal || 'Target Exam'}`,
+          message: `Target date ${student.examDate}. Keep logging weekly timed mock exams.`,
+          route: '#quiz',
+          read: readIds.includes('sys_exam_countdown'),
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (prefs.membership) {
+      const days = student.planDaysLeft ?? 18;
+      items.push({
+        id: 'sys_membership_expiry',
+        type: 'membership',
+        label: 'Membership Status',
+        title: `${student.planName || 'Monthly Pro'} expires in ${days} days`,
+        message: 'View payment receipts or renewal options in your Library Pass.',
+        route: '#scan',
+        read: readIds.includes('sys_membership_expiry'),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    if (prefs.achievements && (student.streak >= 7 || (student.quizXP || 0) >= 200)) {
+      items.push({
+        id: 'sys_achievement_milestone',
+        type: 'achievements',
+        label: 'Achievement Unlocked',
+        title: `You hold a ${student.streak}d streak & ${student.quizXP || 0} XP`,
+        message: 'Check your unlocked badges & Study Wrapped milestone inside Profile.',
+        route: '#profile',
+        read: readIds.includes('sys_achievement_milestone'),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    if (prefs.groups) {
+      items.push({
+        id: 'sys_group_invite',
+        type: 'groups',
+        label: 'Study Group Invite',
+        title: `${student.section} Focus Circle is studying right now`,
+        message: 'Join a live Pomodoro room or find study partners in Community.',
+        route: '#community',
+        read: readIds.includes('sys_group_invite'),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    if (prefs.account) {
+      items.push({
+        id: 'sys_account_security',
+        type: 'account',
+        label: 'Account & Security',
+        title: `Verified Member (${student.rollNo})`,
+        message: 'You can update your 4-digit PIN and privacy visibility anytime in Profile.',
+        route: '#profile',
+        read: readIds.includes('sys_account_security'),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    return items;
   }
 
   function showToast(message, variant = 'success') {
@@ -351,10 +493,13 @@
     getTodayStudyMinutes,
     getWeeklyStudyMinutes,
     getLast7DaysStudy,
+    getStudyCalendarDays,
+    getStudentLevel,
     getSubjectBreakdown,
     computeStudentRankMetrics,
     isAnnouncementForStudent,
     getUnreadAnnouncements,
+    buildSystemNotifications,
     showToast,
     renderSparklineSvg,
     AmbientAudio,
